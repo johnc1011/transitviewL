@@ -29,11 +29,11 @@ A live Brisbane (South East Queensland / TransLink) transit tracker for buses, t
 **TransitView is not a route planner.** Existing mobile apps like Google Maps already handle A-to-B trip planning well. TransitView was written to solve a different set of everyday problems that route-planning apps do not cover well:
 
 - **Deciding which nearby stop to walk to:** Select several nearby stops at once (across different streets, bus corridors, train stations, or ferry terminals) and view all upcoming arrivals in one merged live list, rather than checking one stop at a time.
-- **Visually seeing where approaching vehicles go:** At a busy stop or interchange, click any vehicle on the map (or any arrival row) to immediately draw its exact active route shape and stops on the map.
+- **Visually seeing where approaching vehicles go:** At a busy stop or interchange, click any vehicle on the map (or any arrival row) to immediately draw its exact route and stops on the map.
 - **Seeing all live vehicles in an area simultaneously:** Toggle **Show All Vehicles** to see every active bus, train, and ferry moving across the visible map at once, rather than only one selected route.
 - **Hands-free countdowns before leaving:** Turn on **Spoken Arrivals** to have the next 3 live arrivals read aloud every 30 seconds while getting ready to head out.
-- **Switching between saved stop groups:** Save named sets of stops (*Home*, *Work*, *Brisbane CBD*, etc.) locally on your device and switch between them in one tap, with no account or login.
-- **Clear live GPS vs. timetable visibility:** Distinguish GPS-predicted arrivals from scheduled-only estimates, filter out pre-start depot "ghost" vehicles, and inspect raw GTFS-RT feed details when useful.
+- **Switching between saved stop groups:** Save named sets of stops (*Home*, *Work*, *Brisbane CBD*, etc.) on your device and switch between them in one tap, with no account or login.
+- **Clear live GPS vs. timetable visibility:** Clearly distinguish live GPS-tracked arrivals from timetable estimates, filter out buses still sitting at the depot before starting their trip, and inspect live delay details when useful.
 
 ### Background: LAMP to AWS Lambda Experiment
 
@@ -43,45 +43,49 @@ TransitView was originally written in **January 2026** as a Vibe Coding experime
 
 ## User Guide
 
-Anyone wanting to run TransitView can deploy their own instance using [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Anyone wanting to try TransitView can deploy their own copy using the [Self-Hosting Guide](docs/DEPLOYMENT.md).
 
 ### 1. Selecting Stops & Viewing Arrivals
 
-- **Multi-modal map:** Live vehicles are shown with distinct icons and route badges — blue buses, purple trains, and teal ferries.
-- **Zoom-aware stop dots:** Zoom in (`z >= 15`) to display green dots at stops in view (aligned with OpenStreetMap stop locations so pins sit on the right side of the street). Hover over a dot on desktop to preview the stop name.
-- **Selecting stops:** Click (or tap / long-press on mobile) near any stop to select it. Selected stops turn **red**, populate the **Upcoming Arrivals** list, and persist on your device. Click a selected stop again — or remove it in the menu — to unselect it.
-- **Live vs. scheduled arrivals:** Solid indigo pin badges indicate live GPS-predicted arrivals (with countdown pills colored by urgency); dashed clock badges indicate scheduled timetable arrivals when no live vehicle telemetry is active yet. Pre-start depot vehicles and duplicate trip ghosts are filtered out.
-- **GPS & startup diagnostics:** Use the bottom-right crosshair button to recenter on your device GPS. Clicking the small connection status dot opens a startup-timing breakdown (TTFB, first paint, scheduled/predicted arrivals, vehicles, and GPS).
+- **Buses, trains, and ferries at a glance:** Live vehicles appear on the map with distinct icons and route numbers — blue buses, purple trains, and teal ferries.
+- **Street-level stop dots:** Zoom in to street level to see green dots at nearby stops (adjusted using OpenStreetMap so pins sit on the right side of the road). On desktop, hover over any dot to preview the stop name.
+- **Selecting stops:** Click (or tap / long-press on mobile) near any stop to select it. Selected stops turn **red**, populate the **Upcoming Arrivals** list, and stay remembered on your device. Click a selected stop again — or remove it in the menu — to unselect it.
+- **Live vs. scheduled arrivals:** Solid indigo pin badges show live GPS-tracked arrivals (with countdown pills colored red, amber, or green by how soon they arrive); dashed clock badges show timetabled arrivals when a service has not started reporting live GPS yet. Buses still sitting at a depot before starting their trip are filtered out.
+- **GPS & loading status:** Use the bottom-right crosshair button to recenter the map on your current location. Clicking the small green status dot opens a quick breakdown of how fast the map, arrivals, and GPS loaded.
 
 ### 2. Inspecting a Vehicle & Highlighting Its Route
 
-![TransitView route highlight and live vehicle telemetry card for Route 60 across Brisbane CBD](docs/images/route-vehicle.png)
+![TransitView route highlight and live vehicle details card for Route 60 across Brisbane CBD](docs/images/route-vehicle.png)
 
 Click any row in **Upcoming Arrivals** or any vehicle icon on the map to:
-- **Draw its route:** Highlights the vehicle's exact active route shape (`shape_id`) and overlays clickable stop dots along that path.
-- **Check ETA & destination:** Shows when the vehicle last reported, its headsign, predicted ETA at your selected stop, and final destination arrival time.
-- **Inspect live feed telemetry:** Expand the chevron on the vehicle card to view raw GTFS-RT fields — current stop name, scheduled vs. actual delay (e.g. `+151s (late)`), stop status (`STOPPED_AT`, `IN_TRANSIT_TO`), vehicle label, trip ID, and coordinates.
+- **See its route on the map:** Highlights the exact route path for that trip and shows clickable stop dots along the way.
+- **Check arrival times & destination:** Shows when the vehicle last reported, where it is heading, its predicted arrival time at your selected stop, and when it reaches the end of the line.
+- **View live tracking details:** Expand the arrow on the vehicle card to see extra details — the vehicle's current stop, how early or late it is, whether it is stopped or moving, and its live position.
 
 ### 3. Menu: Saved Stop Lists, Show All Vehicles & Spoken Arrivals
 
 ![TransitView slide-out menu showing Saved Stop Lists, Show All Vehicles, and Spoken Arrivals preferences](docs/images/menu-drawer.png)
 
 Open the **Menu** button in the top-right corner of the map to manage stops and preferences:
-- **Selected Stops:** Review currently active stops, jump to any stop on the map, or remove individual stops.
-- **Saved Stop Lists:** Name and save your current selection (stored locally in `localStorage`) so you can switch between stop sets in one click.
-- **Show All Vehicles:** Show up to 100 live buses, trains, and ferries currently in the map viewport (with a live vehicle counter in the top-left). Turn it off to display only vehicles serving your selected stops.
-- **Spoken Arrivals:** Uses the browser's Web Speech API to read your next 3 live arrivals aloud every 30 seconds.
-- **Reset All Data:** Clears selected stops, saved stop lists, local map preferences, and server session state after confirmation.
+- **Selected Stops:** Review your active stops, jump to any stop on the map, or remove individual stops.
+- **Saved Stop Lists:** Name and save your current selection directly on your device so you can switch between stop sets in one tap.
+- **Show All Vehicles:** Display up to 100 live buses, trains, and ferries currently in the area shown on the map (with a live vehicle counter in the top-left). Turn it off to show only vehicles serving your selected stops.
+- **Spoken Arrivals:** Reads your next 3 live arrivals out loud every 30 seconds using your browser's built-in speech.
+- **Reset All Data:** Clears selected stops, saved stop lists, map preferences, and your current session after confirmation.
 
 ### 4. Mobile Behaviour & Inactivity Pause
 
 - **Swipeable Arrivals sheet:** On mobile screens (shown at the top of this page), drag or tap the **Arrivals** bar to toggle between collapsed, a 3-arrival preview, or the full list.
-- **Compact vehicle cards:** Tapping a vehicle opens a bottom card with the same expandable live-feed details without covering the map.
-- **Automatic inactivity pause:** After 15 minutes with no interaction, TransitView prompts *"Are you still using TransitView?"* and pauses live polling 2 minutes later so idle tabs do not waste battery or AWS invocations.
+- **Compact vehicle cards:** Tapping a vehicle opens a bottom card with the same expandable live tracking details without covering the map.
+- **Automatic inactivity pause:** After 15 minutes with no interaction, TransitView asks *"Are you still using TransitView?"* and pauses live updates 2 minutes later so forgotten tabs do not waste battery or background usage.
 
 ---
 
-## High-Level Architecture
+## Technical Overview
+
+The rest of this README covers how TransitView is built, hosted, and kept inexpensive to run on AWS.
+
+### High-Level Architecture
 
 ```mermaid
 flowchart LR
