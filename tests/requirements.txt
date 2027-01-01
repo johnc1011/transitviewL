@@ -1,4 +1,6 @@
-# Local tests only; never package Moto in the collector Lambda.
+# Local tests only; never package Moto or pytest in the collector Lambda.
+-r ../realtime/requirements.txt
 boto3>=1.40,<2
 moto[dynamodb]>=5.1,<6
 pytest>=8,<10
+tzdata
