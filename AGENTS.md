@@ -7,6 +7,7 @@
 
 ## Secrets & Personal Data Hygiene
 
+- **Never upload personal data or secrets to GitHub without explicit user permission.**
 - Never commit `site-config.json`, `deploy.local.psd1`, `.env`, `.env.secrets.local`, or `monitoring/local/` (all are git-ignored).
-- Never hardcode personal emails, personal domains, live `*.on.aws` URLs, AWS account IDs, or secrets in tracked files (`index.html`, `README.md`, `docs/`, `tests/`, etc.); keep real values in git-ignored config files with dummy `*.example*` templates in Git.
+- Never hardcode personal emails, personal domains, live `*.on.aws` URLs, AWS account IDs, or secrets in tracked files (`index.html`, `README.md`, `docs/`, `tests/`, etc.) without explicit approval; keep real values in git-ignored config files with dummy `*.example*` templates in Git.
 - Keep commits authored with a GitHub noreply email (`git config --local user.email`).
