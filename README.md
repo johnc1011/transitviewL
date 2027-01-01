@@ -144,14 +144,18 @@ TransitView replaces an always-on server and relational database with four layer
 
 ## Why AWS Lambda Web Functions?
 
-TransitView's web API runs on **AWS Lambda Web Functions**, which AWS launched on **October 12, 2026**. Because the initial rollout covered five regions (`us-east-1`, `us-east-2`, `us-west-2`, `eu-west-1`, and `ap-northeast-1`) and was **not yet available in Australian regions (`ap-southeast-2` / `ap-southeast-4`)**, TransitView defaults to **Asia Pacific (Tokyo, `ap-northeast-1`)** — the closest supported region to Brisbane.
+Normally, **AWS Lambda** is designed to run short, single-purpose snippets of code — not a full web server. Putting a normal web app on classic Lambda usually meant rewiring your server code, setting up a separate AWS "front door" service (like API Gateway) just to give it a web URL, and dealing with extra startups whenever several people visited at once.
 
-Using a Lambda Web Function made migrating from a traditional server much simpler than building on conventional AWS Lambda:
+**AWS Lambda Web Functions** (launched by AWS on **October 12, 2026**) remove most of that extra complexity. They let you upload a normal web server directly to AWS Lambda, get an HTTPS web address automatically, and still sleep when nobody is using the app.
 
-- **Plain HTTP server, no adapter glue:** [backend/index.ts](backend/index.ts) is a standard Node.js `node:http` server that binds to `AWS_LAMBDA_HTTP_ENDPOINT` in AWS and `127.0.0.1:5001` locally. There is no Lambda event/response translation, no API Gateway proxy schema, and no custom web-adapter layer — the same server code runs locally and in AWS.
-- **No API Gateway or Load Balancer:** Lambda Web Functions provide a managed HTTPS endpoint directly with built-in scaling and rate limits (`--max-environments 4 --rate-limit 100`), removing API Gateway setup and per-request gateway fees.
-- **Shared warm caches across concurrent requests:** Conventional Lambda handles one request per execution environment, forcing extra cold starts and duplicate downloads when multiple requests arrive together. A Lambda Web Function handles concurrent requests inside a single warm environment, letting users share the loaded 36-hour SQLite timetable in `/tmp`, the 5-second live snapshot cache, and cached route shapes in memory.
-- **Pay for active work & single-command deploys:** Billing covers active CPU and memory rather than idle time waiting on storage lookups, and deploying a new version is a single `aws lambda-web deploy` command.
+Because AWS initially launched Lambda Web Functions in only five regions (three in the US, Ireland, and Tokyo) — and **not yet in Australia (Sydney or Melbourne)** — TransitView defaults to **Tokyo (`ap-northeast-1`)**, the closest supported region to Brisbane.
+
+For TransitView, this made moving off a traditional server much simpler than using classic AWS Lambda:
+
+- **Write a normal web server — no special AWS rewiring:** [backend/index.ts](backend/index.ts) is just a plain Node.js web server. The exact same code runs on your own computer (`127.0.0.1:5001`) and in AWS (listening on `AWS_LAMBDA_HTTP_ENDPOINT`), without extra adapter libraries or request-translation glue.
+- **Built-in HTTPS web address — fewer AWS services to manage:** Classic Lambda typically requires configuring and paying for an extra service like API Gateway or a Load Balancer to expose HTTP endpoints. Lambda Web Functions give you a managed HTTPS URL out of the box, with simple built-in safety caps (`--max-environments 4 --rate-limit 100`) so unexpected traffic spikes cannot run up a bill.
+- **One running copy can serve several visitors at once:** With classic Lambda, if several people open the app at the same time, AWS spins up a separate copy for each request — forcing each copy to re-download the timetable file. A Lambda Web Function handles multiple visitors in one running copy, so everyone shares the already-loaded 36-hour SQLite timetable, the 5-second live vehicle snapshot cache, and cached route shapes in memory.
+- **Pay only while actively working, and deploy in one command:** You are billed for active compute rather than idle waiting while fetching files or database records, and publishing an update is a single `aws lambda-web deploy` command.
 
 ---
 
