@@ -37,8 +37,8 @@ test('infrastructure.yaml parameter defaults stay aligned with transitview.confi
   };
 
   expectParamDefault('Timezone', CONFIG.city.timezone);
-  expectParamDefault('DailyRefreshSchedule', CONFIG.deployment.dailyRefreshSchedule);
-  expectParamDefault('CollectorSchedule', CONFIG.deployment.collectorSchedule);
+  expectParamDefault('DailyRefreshScheduleExpression', CONFIG.deployment.dailyRefreshSchedule);
+  expectParamDefault('CollectorScheduleExpression', CONFIG.deployment.collectorSchedule);
   expectParamDefault('LogRetentionDays', CONFIG.deployment.logRetentionDays);
   expectParamDefault('NoncurrentVersionExpirationDays', CONFIG.deployment.noncurrentVersionExpirationDays);
   expectParamDefault('SnapshotKey', CONFIG.storage.realtimeSnapshotKey);

@@ -13,11 +13,11 @@ Parameters:
     Type: String
     Default: Australia/Brisbane
     Description: IANA timezone for the daily timetable refresh schedule
-  DailyRefreshSchedule:
+  DailyRefreshScheduleExpression:
     Type: String
     Default: cron(0 3 * * ? *)
     Description: EventBridge Scheduler expression for nightly GTFS refresh
-  CollectorSchedule:
+  CollectorScheduleExpression:
     Type: String
     Default: rate(1 minute)
     Description: EventBridge Scheduler expression for the collector watchdog
@@ -213,7 +213,7 @@ Resources:
     Type: AWS::Scheduler::Schedule
     Properties:
       FlexibleTimeWindow: { Mode: 'OFF' }
-      ScheduleExpression: !Ref CollectorSchedule
+      ScheduleExpression: !Ref CollectorScheduleExpression
       Target:
         Arn: !GetAtt CollectorChecker.Arn
         RoleArn: !GetAtt SchedulerRole.Arn
@@ -371,7 +371,7 @@ Resources:
     Type: AWS::Scheduler::Schedule
     Properties:
       FlexibleTimeWindow: { Mode: 'OFF' }
-      ScheduleExpression: !Ref DailyRefreshSchedule
+      ScheduleExpression: !Ref DailyRefreshScheduleExpression
       ScheduleExpressionTimezone: !Ref Timezone
       Target:
         Arn: !GetAtt Refresh.Arn
