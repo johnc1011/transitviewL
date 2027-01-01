@@ -210,7 +210,7 @@ $currentProbe = Invoke-AwsProbe @('s3api', 'head-object', '--bucket', $bucket, '
 if ($currentProbe.ExitCode -ne 0) {
     if ($Bootstrap) {
         Write-Host "No published transit data yet; invoking $refresh synchronously (this may take 1-3 minutes)..."
-        & $aws lambda invoke --function-name $refresh --payload '{}' --cli-binary-format raw-in-base64-out .aws-build/refresh-init.json --region $region @profileArgs --no-cli-pager | Out-Null
+        & $aws lambda invoke --function-name $refresh --payload '{}' --cli-binary-format raw-in-base64-out --cli-read-timeout 900 .aws-build/refresh-init.json --region $region @profileArgs --no-cli-pager | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Initial $refresh invocation failed. Check CloudWatch logs for /aws/lambda/$refresh." }
         $currentProbe = Invoke-AwsProbe @('s3api', 'head-object', '--bucket', $bucket, '--key', 'current.json', '--region', $region, '--no-cli-pager')
         if ($currentProbe.ExitCode -ne 0) { throw "Initial $refresh completed without publishing current.json. Check CloudWatch logs." }

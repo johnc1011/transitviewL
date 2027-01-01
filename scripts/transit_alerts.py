@@ -1,12 +1,23 @@
 """Provision CloudWatch log metric filters consumed by StandaloneHealth."""
 import argparse
 import boto3
+from botocore.exceptions import ClientError
 
 NS = 'TransitView/Production'
 
 
+def _ensure_log_group(logs, group):
+    try:
+        logs.create_log_group(logGroupName=group)
+    except ClientError as error:
+        if error.response.get('Error', {}).get('Code') != 'ResourceAlreadyExistsException':
+            raise
+    logs.put_retention_policy(logGroupName=group, retentionInDays=7)
+
+
 def filters(logs, refresh, function_name='transitview'):
     web_log_group = f'/aws/lambda/web/{function_name}'
+    _ensure_log_group(logs, web_log_group)
     for group, name, pattern, metric, value in [
         ('/aws/lambda/' + refresh, 'Size', '{ $.event = "timetable_size" }', 'SizeMiB', '$.size'),
         (web_log_group, 'Mismatch', '"TransitForecastMismatch"', 'ForecastMismatch', '1'),

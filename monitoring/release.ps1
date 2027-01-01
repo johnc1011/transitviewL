@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE) { throw 'Invalid CloudFormation' }
     if (!$Stage) { return }
     if (!$Region -or !$Bucket) { throw 'Specify the artifact bucket and region' }
-    if ($profilePath.StartsWith((Resolve-Path examples).Path)) { throw 'Replace sample targets in a local registry first' }
+    if ($profilePath.StartsWith((Resolve-Path examples).Path) -or $profilePath.StartsWith((Resolve-Path templates).Path)) { throw 'Replace sample targets in a local registry first' }
     if ($Mode -eq 'shadow' -and $Alarm -eq 'on') { throw 'Use a live heartbeat only in live mode' }
     $keys=Get-Content .build/keys.json -Raw | ConvertFrom-Json
     foreach ($name in 'checker.zip','registry.json') {

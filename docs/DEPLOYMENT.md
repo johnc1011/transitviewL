@@ -9,7 +9,7 @@ This guide explains how to deploy your own copy of **TransitView** on AWS (plus 
 ## Prerequisites
 
 1. **AWS account** with IAM permissions for CloudFormation, Lambda (including AWS Lambda Web Functions), S3, DynamoDB, SQS, EventBridge Scheduler, IAM, and CloudWatch Logs.
-2. **AWS CLI v2** installed and configured (including `aws lambda-web` support).
+2. **AWS CLI v2 (v2.38+)** installed and configured (including `aws lambda-web` support) in a region that supports AWS Lambda Web Functions (e.g. `ap-northeast-1`).
 3. **Node.js 24+** and **Python 3.13+**.
 4. **PowerShell** (Windows PowerShell 5.1 or cross-platform PowerShell 7 `pwsh`).
 5. *(Optional)* A **Cloudflare Pages** project (or any static host with an edge reverse proxy) to serve the frontend and inject origin auth headers.
@@ -18,7 +18,15 @@ This guide explains how to deploy your own copy of **TransitView** on AWS (plus 
 
 ## Option 1: Scripted Deployment (`deploy.ps1`)
 
-### 1. Save Your Local AWS Defaults (Optional, Git-Ignored)
+### 1. Install Local Python Dependencies
+
+Install the Python dependencies used by the local test suite and deployment helpers (`boto3`, `moto`, `pytest`):
+
+```powershell
+python -m pip install -r tests/requirements.txt
+```
+
+### 2. Save Your Local AWS Defaults (Optional, Git-Ignored)
 
 Copy [deploy.local.psd1.example](../deploy.local.psd1.example) to `deploy.local.psd1` and fill in your AWS profile, region, stack name, and a globally unique S3 bucket name for deployment artifacts:
 
@@ -26,7 +34,7 @@ Copy [deploy.local.psd1.example](../deploy.local.psd1.example) to `deploy.local.
 Copy-Item deploy.local.psd1.example deploy.local.psd1
 ```
 
-### 2. First-Time Bootstrap
+### 3. First-Time Bootstrap
 
 Run `deploy.ps1` with `-Bootstrap` and a globally unique `-ArtifactBucket` name:
 
@@ -50,7 +58,7 @@ Find your deployed Lambda Web Function URL with:
 aws lambda-web list-web-function-endpoints --function-name transitview --region ap-northeast-1
 ```
 
-### 3. Ongoing Updates
+### 4. Ongoing Updates
 
 After the initial bootstrap, redeploying changes is a single command (it automatically preserves your existing SHA-256 secret hashes from the live Lambda Web Function revision and prunes obsolete deployment zips):
 
@@ -68,7 +76,14 @@ TransitView's frontend is pure static files:
 - `transitview.min.js`
 - `transitview.min.css`
 
-Copy those four files to your static site directory, and copy the edge functions from `examples/cloudflare-pages/` (`lib/access.mjs`, `functions/_middleware.js`, `functions/api/[[path]].js`) into your Cloudflare Pages project.
+**Hosting at the site root (`https://your-site.pages.dev/`):**
+- Copy the four static files above to your Cloudflare Pages output directory.
+- Copy `examples/cloudflare-pages/lib/` and `examples/cloudflare-pages/functions/` into the root of your Cloudflare Pages repo (`lib/access.mjs`, `functions/_middleware.js`, `functions/api/[[path]].js`).
+- Leave `TRANSITVIEW_BASE_PATH` unset.
+
+**Hosting under a subpath (e.g. `https://your-site.com/btv/`):**
+- Place the four static files under `<output-dir>/btv/`.
+- Place `_middleware.js` and `api/[[path]].js` under `functions/btv/` (updating the relative import paths to `lib/access.mjs` by one extra `../`), and set `TRANSITVIEW_BASE_PATH=/btv`.
 
 Set these **Cloudflare Pages Environment Variables** (never commit them to Git):
 
