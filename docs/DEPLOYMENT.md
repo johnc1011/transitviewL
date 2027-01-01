@@ -98,7 +98,7 @@ Please execute these steps in order:
 
 6. Help me view the app in my browser (ask me which option I want):
    - Option A (Quick local test on my computer first): Give me the exact commands to run `node backend-build/index.js` locally pointed at my new AWS stack outputs and open the live app at `http://127.0.0.1:8000`.
-   - Option B (Host online on Cloudflare Pages): Walk me step by step through copying the 4 static files (`index.html`, `favicon.svg`, `transitview.min.js`, `transitview.min.css`) plus `examples/cloudflare-pages/` (explaining root `/` vs subpath `/btv/` folder layout), adding `TRANSITVIEW_API_ORIGIN`, `BTV_ORIGIN_SECRET`, `BTV_STARTUP_SECRET`, and optionally `TRANSITVIEW_BASE_PATH` and `BTV_ACCESS_PASSWORD` in Cloudflare Pages Production Environment Variables, and triggering a redeploy so the variables take effect.
+   - Option B (Host online on Cloudflare Pages): Walk me step by step through staging the static files (`npm run stage:web -- <target-dir>`, which copies `index.html`, `favicon.svg`, `transitview.min.js`, `transitview.min.css`, and local git-ignored `site-config.json` if present) plus `examples/cloudflare-pages/` (explaining root `/` vs subpath `/btv/` folder layout), adding `TRANSITVIEW_API_ORIGIN`, `BTV_ORIGIN_SECRET`, `BTV_STARTUP_SECRET`, and optionally `TRANSITVIEW_BASE_PATH` and `BTV_ACCESS_PASSWORD` in Cloudflare Pages Production Environment Variables, and triggering a redeploy so the variables take effect.
 
 7. Optional email health alerts (ask me if I want StandaloneHealth):
    - Explain in one sentence that this is optional and only needed if I want email alerts when feeds or refreshes fail.
@@ -191,7 +191,7 @@ TransitView's web app is just **four static files**:
 - `transitview.min.js`
 - `transitview.min.css`
 
-*(Optional: copy [site-config.example.json](../site-config.example.json) to git-ignored `site-config.json`, set your `contactEmail`, and upload it alongside those files if you want a contact link displayed in the **About** dialog.)*
+*(Optional: copy [site-config.example.json](../site-config.example.json) to git-ignored `site-config.json` and set your `contactEmail` if you want a contact link displayed in the **About** dialog. Running `npm run stage:web -- <target-dir>` copies all four core files plus `site-config.json` when present.)*
 
 **If hosting at the site root (`https://your-site.pages.dev/`):**
 - Copy the 4 static files above into your Cloudflare Pages output folder.

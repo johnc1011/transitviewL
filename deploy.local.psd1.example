@@ -1,8 +1,10 @@
 # Copy to deploy.local.psd1 (git-ignored) to save your personal AWS deployment defaults.
 # Leave Profile blank to use your default AWS CLI credentials or AWS_PROFILE env var.
 @{
-    Profile        = ''
-    Region         = 'ap-northeast-1'
-    StackName      = 'transitview'
-    ArtifactBucket = ''
+    Profile         = ''
+    Region          = 'ap-northeast-1'
+    StackName       = 'transitview'
+    ArtifactBucket  = ''
+    # Optional local folder where static frontend files (including site-config.json) are staged after deploy:
+    StaticDeployDir = ''
 }

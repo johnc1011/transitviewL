@@ -1,7 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import vm from 'node:vm';
+import {stageStaticAssets} from '../scripts/stage_static.mjs';
 await import('../saved-lists.js').catch(()=>{});
 await import('../tts-announcer.js').catch(()=>{});
 test('saved lists validate, overwrite and delete safely',()=>{
@@ -145,4 +148,28 @@ test('About contact link is loaded from site-config.json and not hardcoded in in
 
  assert.equal(ctx.applySiteConfig(null, doc), false);
  assert.equal(container.hidden, true);
+});
+
+test('stageStaticAssets copies core static files and includes optional site-config.json when present', () => {
+ const root = mkdtempSync(join(tmpdir(), 'tv-stage-src-'));
+ const dest1 = mkdtempSync(join(tmpdir(), 'tv-stage-dst1-'));
+ const dest2 = mkdtempSync(join(tmpdir(), 'tv-stage-dst2-'));
+ try {
+  for (const f of ['index.html', 'favicon.svg', 'transitview.min.js', 'transitview.min.css']) {
+   writeFileSync(join(root, f), `content:${f}`, 'utf8');
+  }
+  const withoutCfg = stageStaticAssets(dest1, { root });
+  assert.equal(withoutCfg.includedSiteConfig, false);
+  assert.deepEqual(withoutCfg.copied, ['index.html', 'favicon.svg', 'transitview.min.js', 'transitview.min.css']);
+
+  writeFileSync(join(root, 'site-config.json'), '{"contactEmail":"test@example.com"}', 'utf8');
+  const withCfg = stageStaticAssets(dest2, { root });
+  assert.equal(withCfg.includedSiteConfig, true);
+  assert.deepEqual(withCfg.copied, ['index.html', 'favicon.svg', 'transitview.min.js', 'transitview.min.css', 'site-config.json']);
+  assert.equal(readFileSync(join(dest2, 'site-config.json'), 'utf8'), '{"contactEmail":"test@example.com"}');
+ } finally {
+  rmSync(root, { recursive: true, force: true });
+  rmSync(dest1, { recursive: true, force: true });
+  rmSync(dest2, { recursive: true, force: true });
+ }
 });

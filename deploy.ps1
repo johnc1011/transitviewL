@@ -3,6 +3,7 @@ param(
     [string]$Region = '',
     [string]$StackName = '',
     [string]$ArtifactBucket = '',
+    [string]$StaticDeployDir = '',
     [switch]$Bootstrap,
     [switch]$SkipTests
 )
@@ -16,6 +17,7 @@ if (-not $Profile -and $localConfig.Profile) { $Profile = [string]$localConfig.P
 if (-not $Region -and $localConfig.Region) { $Region = [string]$localConfig.Region }
 if (-not $StackName -and $localConfig.StackName) { $StackName = [string]$localConfig.StackName }
 if (-not $ArtifactBucket -and $localConfig.ArtifactBucket) { $ArtifactBucket = [string]$localConfig.ArtifactBucket }
+if (-not $StaticDeployDir -and $localConfig.StaticDeployDir) { $StaticDeployDir = [string]$localConfig.StaticDeployDir }
 
 if (-not $Region) { $Region = if ($env:AWS_REGION) { $env:AWS_REGION } else { 'ap-northeast-1' } }
 if (-not $StackName) { $StackName = 'transitview' }
@@ -252,4 +254,11 @@ if ($Bootstrap) {
     if ($profile) { $alertArgs += @('--profile', $profile) }
     python @alertArgs
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Metric filter provisioning failed; run scripts/transit_alerts.py manually after logs initialize.' }
+}
+
+if ($StaticDeployDir) {
+    node scripts/stage_static.mjs $StaticDeployDir
+    if ($LASTEXITCODE -ne 0) { throw "Static frontend staging to $StaticDeployDir failed" }
+} elseif (Test-Path (Join-Path $PSScriptRoot 'site-config.json')) {
+    Write-Host 'Reminder: when updating static hosting (e.g. Cloudflare Pages), run "npm run stage:web -- <target-dir>" or include local site-config.json alongside index.html, favicon.svg, transitview.min.js, and transitview.min.css.'
 }
