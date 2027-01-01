@@ -76,7 +76,7 @@ test('edge middleware supplies required security headers', async () => {
   });
   assert.match(response.headers.get('permissions-policy'), /geolocation=\(self\)/);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   assert.equal(response.headers.get('x-frame-options'), 'DENY');
   const csp = response.headers.get('content-security-policy');
   assert.match(csp, /tile\.openstreetmap\.org/);
@@ -165,7 +165,7 @@ test('optional first-time password gate blocks unauthenticated users and unlocks
   assert.match(gateHtml, /name="password"/);
   assert.match(gateResp.headers.get('content-security-policy'), /form-action 'self'/);
   assert.equal(gateResp.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(gateResp.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(gateResp.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   assert.equal(gateResp.headers.get('x-frame-options'), 'DENY');
   assert.equal(fetchSpy.mock.callCount(), 0);
 
