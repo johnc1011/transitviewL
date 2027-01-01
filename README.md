@@ -136,6 +136,19 @@ TransitView replaces a traditional LAMP server + relational database with four c
 
 ---
 
+## Why AWS Lambda Web Functions?
+
+TransitView's web API runs on **AWS Lambda Web Functions**, which AWS launched on **October 12, 2026**. Because the initial rollout launched in five regions (`us-east-1`, `us-east-2`, `us-west-2`, `eu-west-1`, and `ap-northeast-1`) and was **not yet available in Australian regions (`ap-southeast-2` / `ap-southeast-4`)**, TransitView defaults to **Asia Pacific (Tokyo, `ap-northeast-1`)** — the closest supported region to Brisbane.
+
+Using a Lambda Web Function made migrating from LAMP dramatically simpler than building on conventional AWS Lambda:
+
+- **Plain HTTP server, zero adapter glue:** [backend/index.ts](backend/index.ts) is a standard Node.js `node:http` server that listens on `AWS_LAMBDA_HTTP_ENDPOINT` in AWS and `127.0.0.1:5001` locally. There is no Lambda event/response translation, no API Gateway proxy schema, and no custom web-adapter layer — the exact same server code runs locally and in production.
+- **No API Gateway or Load Balancer:** Lambda Web Functions provide a managed HTTPS endpoint directly with built-in scaling and throttling guardrails (`--max-environments 4 --rate-limit 100`), removing an entire layer of infrastructure templates, route definitions, and API Gateway request fees.
+- **Shared warm caches across concurrent requests:** Conventional Lambda handles one request per execution environment, forcing extra cold starts and duplicate downloads under concurrent load. A Lambda Web Function serves concurrent HTTP requests inside a single warm environment, letting multiple users share the loaded 36-hour SQLite timetable in `/tmp`, the 5-second S3 realtime snapshot cache, and cached route GeoJSON in memory.
+- **Pay for active work & one-command rollouts:** Pricing bills active CPU and memory rather than idle waiting on S3 or DynamoDB I/O, and deploying versioned revisions is a single `aws lambda-web deploy` command.
+
+---
+
 ## Designing for Minimal Operating Costs
 
 A core goal of converting LAMP to AWS Lambda was eliminating the fixed monthly cost of always-on compute and managed relational databases. Under light personal or small-group usage, the AWS footprint typically costs pennies to a few dollars per month (plus \$0 on free-tier static hosting), compared to tens of dollars per month for an always-on VPS + RDS stack:
