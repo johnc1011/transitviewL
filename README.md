@@ -5,7 +5,22 @@ A fast, live Brisbane (South East Queensland / TransLink) public transit tracker
 - **License:** [MIT](LICENSE)
 - **Self-Hosting Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) *(scripted AWS bootstrap + Frontier LLM deployment prompt)*
 
-![TransitView desktop overview showing live Brisbane CBD buses, trains, ferries, stop dots, and live upcoming arrivals](docs/images/overview.png)
+<table>
+  <tr>
+    <td width="72%" valign="top">
+      <img src="docs/images/overview.png" alt="TransitView desktop overview showing live Brisbane CBD buses, trains, ferries, stop dots, and live upcoming arrivals" />
+    </td>
+    <td width="28%" valign="top">
+      <img src="docs/images/mobile.png" alt="TransitView mobile overview showing live Brisbane CBD buses, trains, ferries, and the swipeable LIVE arrivals drawer" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub><strong>Desktop</strong> — live map &amp; Upcoming Arrivals side by side</sub></td>
+    <td align="center"><sub><strong>Mobile</strong> — thumb-friendly map &amp; swipeable LIVE drawer</sub></td>
+  </tr>
+</table>
+
+> **Optimised for mobile & desktop:** TransitView is built for mobile commuters as well as desktop users (touch-friendly long-press stop selection, swipeable bottom **Arrivals** drawer, and compact mobile vehicle cards). Desktop screenshots are used for the rest of the walkthrough below.
 
 ---
 
@@ -57,11 +72,7 @@ Open the **Menu** button in the top-right of the map to customize your commute:
 
 ### 5. Mobile-First Commuter Experience
 
-<p align="center">
-  <img src="docs/images/mobile.png" alt="TransitView mobile portrait view showing Brisbane CBD vehicles and the live swipeable Arrivals drawer" width="320" />
-</p>
-
-On phones, TransitView adapts to a thumb-friendly portrait layout:
+On phones (as shown in the mobile view at the top of this page), TransitView automatically switches to a thumb-friendly portrait layout:
 - **Swipeable Arrivals sheet:** Drag or tap the bottom **Arrivals** handle to switch between collapsed, a compact 3-arrival preview, or the full list — complete with a live status pill (`LIVE`).
 - **Compact mobile vehicle card:** Tapping a vehicle opens a bottom card without crowding the map, with the same expandable live-feed telemetry.
 - **Automatic inactivity pause:** If a tab sits idle for 15 minutes, TransitView prompts *"Are you still using TransitView?"* and automatically pauses live polling 2 minutes later so forgotten browser tabs never waste battery or AWS invocations.
