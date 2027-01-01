@@ -83,29 +83,56 @@ On phones (as shown in the mobile view at the top of this page), TransitView aut
 
 ```mermaid
 flowchart LR
-    Browser["Browser<br/>(Leaflet + Vanilla JS)"] --> Edge["Static Host & Edge Proxy<br/>(e.g. Cloudflare Pages)"]
-    Edge -->|"HTTPS + Origin Secret"| WebFn["AWS Lambda Web Function<br/>(Node.js 24 + node:sqlite)"]
-    WebFn --> Sessions["DynamoDB<br/>(Sessions + Demand)"]
-    WebFn --> DataBucket["S3 TransitData<br/>(36h Rolling SQLite + GeoJSON)"]
-    WebFn --> RtBucket["S3 RealtimeData<br/>(snapshot.json.gz)"]
+    subgraph Inputs["External & User Inputs"]
+        GTFS["TransLink Nightly GTFS<br/>(Schedules, stops, shapes)"]
+        GTFSRT["TransLink Live GTFS-RT<br/>(Vehicle GPS & delays)"]
+        OSM["OpenStreetMap<br/>(Stop alignment & map tiles)"]
+        GPS["User Input & Device GPS<br/>(Tapped stops, location)"]
+    end
 
-    Scheduler1["EventBridge<br/>(Daily 03:00 Brisbane)"] --> Refresh["Refresh Lambda<br/>(Python 3.13)"]
-    Refresh -->|"TransLink GTFS + OSM"| DataBucket
+    subgraph Ingest["Serverless Pipelines (AWS Lambda)"]
+        Refresh["Daily Refresh Lambda<br/>(03:00 nightly)"]
+        Collector["Live Collector Lambda<br/>(Demand-driven, ~20s)"]
+    end
 
-    Scheduler2["EventBridge<br/>(Every 1 min)"] --> Checker["CollectorChecker Lambda<br/>(128 MiB)"]
-    Checker -->|"Only when active"| Collector["Collector Lambda + SQS<br/>(Python 3.13)"]
-    Collector -->|"TransLink GTFS-RT"| RtBucket
+    subgraph Storage["Serverless Storage (No RDS)"]
+        S3Static[("S3: SQLite Timetables<br/>36h rolling + Route GeoJSON")]
+        S3Live[("S3: Live Snapshot<br/>snapshot.json.gz")]
+        DDB[("DynamoDB<br/>Sessions (TTL) & Demand")]
+    end
 
-    Health["StandaloneHealth<br/>(monitoring/)"] -.->|"CloudWatch / S3 / SQS"| SNS["SNS Email Alerts"]
+    subgraph App["Serving & User Experience"]
+        WebAPI["Web API Lambda<br/>(Caches SQLite & snapshot)"]
+        Edge["Static Host & Edge Proxy<br/>(Assets, origin auth, wake)"]
+        UI["Browser UI + localStorage<br/>(Map, Arrivals, Saved Lists, Voice)"]
+    end
+
+    GTFS --> Refresh
+    OSM -->|"Weekly stop coords"| Refresh
+    Refresh --> S3Static
+
+    GTFSRT --> Collector
+    Collector --> S3Live
+    DDB -.->|"Active within 5 min?"| Collector
+
+    S3Static --> WebAPI
+    S3Live --> WebAPI
+    DDB <--> WebAPI
+    WebAPI <--> Edge
+    Edge <--> UI
+
+    OSM -->|"Map tiles"| UI
+    GPS --> UI
 ```
 
-TransitView consists of five loosely coupled parts:
+TransitView replaces a traditional LAMP server + relational database with four cleanly separated layers:
 
-1. **Static Frontend & Edge Proxy (`index.html`, `*.js`, `styles.css`, `examples/cloudflare-pages/`):** Versioned, minified vanilla JS + Leaflet served with a strict Content Security Policy (`script-src 'self'`). The included Cloudflare Pages proxy injects origin authentication headers, wakes the collector on page load, and supports an optional first-time user password gate.
-2. **Web API (`backend/*.ts`):** A single Node.js 24 AWS Lambda Web Function serving arrivals, vehicle positions, stop lookups, and route GeoJSON. All edge requests are verified against SHA-256 secret digests stored in Lambda environment variables.
-3. **Daily Static Data Refresh (`static_data/*.py`):** Runs daily at 03:00 `Australia/Brisbane`. Downloads TransLink's GTFS archive, refines stop coordinates from cached OpenStreetMap data, builds an indexed SQLite database, slices a compact **36-hour rolling gzipped SQLite timetable** for fast Lambda loading, and publishes per-route GeoJSON shapes to S3.
-4. **Demand-Driven Realtime Collector (`realtime/*.py`):** Fetches TransLink GTFS-RT feeds every ~20 seconds via an SQS-chained Lambda **only while at least one user is active**, writing a compressed `snapshot.json.gz` to S3.
-5. **Standalone Health Monitoring (`monitoring/`):** An optional, independent CloudFormation stack (`StandaloneHealth`) that checks Lambda errors, scheduler health, SQS dead letters, feed errors, timetable size/staleness, route publishing, and forecast matching every 5 minutes and sends consolidated SNS email alerts.
+1. **External & User Inputs:** Nightly TransLink GTFS schedules, live TransLink GTFS-RT feeds (`VehiclePositions` and `TripUpdates`), OpenStreetMap (map tiles in the browser + weekly stop-pin alignment via Overpass), and the user's device GPS and stop selections.
+2. **Serverless Ingestion Pipelines:** A **Daily Refresh Lambda** compiles GTFS + OSM into an indexed SQLite database, a compact 36-hour rolling gzipped SQLite timetable, and per-route GeoJSON shapes; a **Demand-Driven Live Collector Lambda** (chained via SQS and woken by a lightweight 1-minute checker) polls GTFS-RT every ~20 seconds **only while users are active**.
+3. **Serverless Storage (No RDS):** Static timetables and route GeoJSON live in **S3**; the latest live snapshot (`snapshot.json.gz`) lives in **S3**; anonymous user sessions (with TTL) and the active-demand flag live in **DynamoDB**; and saved stop lists, preferences, and map state live directly in **browser `localStorage`**.
+4. **Serving & User Experience:** A Node.js 24 **AWS Lambda Web Function** merges cached S3 SQLite + live snapshot + DynamoDB sessions behind a **Static Host & Edge Proxy** (`examples/cloudflare-pages/`) that serves static assets, injects origin auth headers, wakes the collector on page load, and supports an optional first-time password gate.
+
+*(Optional operational monitoring — `StandaloneHealth` under [monitoring/](monitoring/README.md) — runs independently outside the core request path to watch Lambda errors, SQS dead letters, feed health, and timetable freshness via CloudWatch and SNS.)*
 
 ---
 
