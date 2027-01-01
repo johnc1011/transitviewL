@@ -12,16 +12,21 @@ try:
     import orjson
 except ImportError:
     orjson = None
-from realtime.collector import collect, feed_status, is_active, CollectionIdle, STALE_AFTER
-from realtime.jobs import collect_on_demand, ensure_chain, process_job
+from realtime.collector import collect, feed_status, is_active, CollectionIdle, INACTIVITY, STALE_AFTER
+from realtime.config import CONFIG
+from realtime.jobs import collect_on_demand, ensure_chain, process_job, OWNER_SECONDS
 from realtime.parse import parse_raw_feed, parse_trip_updates
 
-KEY = 'snapshot.json.gz'
-FEED_SECONDS = 20
-MAX_BYTES = 32 * 1024 * 1024
-GZIP_LEVEL = 2
-URLS = {'positions': 'https://gtfsrt.api.translink.com.au/api/realtime/SEQ/VehiclePositions',
-        'trips': 'https://gtfsrt.api.translink.com.au/api/realtime/SEQ/TripUpdates'}
+DEMAND_KEY = {'id': CONFIG['storage']['demandKeyId']}
+KEY = CONFIG['storage']['realtimeSnapshotKey']
+FEED_SECONDS = CONFIG['feeds']['realtime']['fetchDeadlineSeconds']
+MAX_BYTES = CONFIG['realtime']['maxSnapshotBytes']
+GZIP_LEVEL = CONFIG['compression']['realtimeSnapshotGzipLevel']
+USER_AGENT = CONFIG['feeds']['userAgent']
+URLS = {
+    'positions': os.environ.get('GTFS_RT_POSITIONS_URL') or CONFIG['feeds']['realtime']['positionsUrl'],
+    'trips': os.environ.get('GTFS_RT_TRIPS_URL') or CONFIG['feeds']['realtime']['tripsUrl'],
+}
 _aws = None
 _queue = None
 _snapshot_cache = weakref.WeakKeyDictionary()
@@ -133,16 +138,16 @@ def load_previous_snapshot(s3, bucket, now):
 def run(table, s3, bucket, fetch, now, observe=None, *, ticket=None):
     observe = observe or (lambda *args, **kwargs: None)
     observe('start')
-    demand = table.get_item(Key={'id':'realtime'}, ConsistentRead=True).get('Item', {})
+    demand = table.get_item(Key=DEMAND_KEY, ConsistentRead=True).get('Item', {})
     if not is_active(demand, now): return {'status':'idle', 'feedRequests':0}
     token = uuid.uuid4().hex
     try:
         condition = 'lastActive > :cutoff AND (attribute_not_exists(leaseUntil) OR leaseUntil <= :now)'
-        values = {':token':token, ':until':now+180, ':now':now, ':cutoff':now-300}
+        values = {':token':token, ':until':now+OWNER_SECONDS, ':now':now, ':cutoff':now-INACTIVITY}
         if ticket:
             condition += ' AND jobToken = :ticket AND attribute_exists(jobOwner) AND jobUntil > :now'
             values[':ticket'] = ticket
-        table.update_item(Key={'id':'realtime'},
+        table.update_item(Key=DEMAND_KEY,
             UpdateExpression='SET leaseToken = :token, leaseUntil = :until, lastStarted = :now',
             ConditionExpression=condition, ExpressionAttributeValues=values)
     except Exception as error:
@@ -154,14 +159,14 @@ def run(table, s3, bucket, fetch, now, observe=None, *, ticket=None):
         observe('previous', durationMs=elapsed_ms(stage_start), cache=prev_cache, snapshot='present' if previous else 'missing')
         if previous and previous.get('checkedAt', 0) > now: return {'status':'superseded'}
         try:
-            if not is_active(table.get_item(Key={'id':'realtime'}, ConsistentRead=True).get('Item', {}), now):
+            if not is_active(table.get_item(Key=DEMAND_KEY, ConsistentRead=True).get('Item', {}), now):
                 raise CollectionIdle()
             deadline = time.monotonic() + FEED_SECONDS
             snapshot = collect(previous, now, lambda name, etag: fetch(name, etag, deadline), observe)
         except CollectionIdle:
             return {'status':'idle'}
         # Check ownership before publication. ETag CAS is the final fencing gate.
-        owner = table.get_item(Key={'id':'realtime'}, ConsistentRead=True).get('Item', {})
+        owner = table.get_item(Key=DEMAND_KEY, ConsistentRead=True).get('Item', {})
         if owner.get('leaseToken') != token: return {'status':'superseded'}
         if ticket and owner.get('jobToken') != ticket: return {'status':'superseded'}
         stage_start = time.monotonic()
@@ -192,7 +197,7 @@ def run(table, s3, bucket, fetch, now, observe=None, *, ticket=None):
         return {'status':'published', 'bytes':len(compressed), 'feeds':statuses}
     finally:
         try:
-            table.update_item(Key={'id':'realtime'}, UpdateExpression='REMOVE leaseToken, leaseUntil',
+            table.update_item(Key=DEMAND_KEY, UpdateExpression='REMOVE leaseToken, leaseUntil',
                               ConditionExpression='leaseToken = :token', ExpressionAttributeValues={':token':token})
         except Exception as error:
             if code(error) != 'ConditionalCheckFailedException': raise
@@ -210,7 +215,7 @@ def remaining(deadline):
 
 
 def http_fetch(name, etag, deadline, observe):
-    headers = {'User-Agent':'TransitView/1.0'}
+    headers = {'User-Agent': USER_AGENT}
     if etag: headers['If-None-Match'] = etag
     started = time.monotonic()
     status = 'error'

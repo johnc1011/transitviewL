@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -12,10 +13,17 @@ import tempfile
 from zoneinfo import ZoneInfo
 
 from botocore.exceptions import ClientError
+from static_data.config import CONFIG
 
-ZONE = ZoneInfo('Australia/Brisbane')
-POINTER = 'rolling/current.json'
-WINDOW_HOURS = 42
+ZONE = ZoneInfo(os.environ.get('TRANSIT_TIMEZONE') or CONFIG['city']['timezone'])
+POINTER = CONFIG['storage']['rollingPointerKey']
+VERSIONS_PREFIX = CONFIG['storage']['rollingVersionsPrefix']
+DB_FILENAME = CONFIG['storage']['rollingDatabaseFilename']
+START_HOUR = CONFIG['timetable']['rollingStartHour']
+WINDOW_HOURS = CONFIG['timetable']['rollingWindowHours']
+LOOKBACK_MINUTES = CONFIG['timetable']['rollingLookbackMinutes']
+GZIP_LEVEL = CONFIG['compression']['rollingTimetableGzipLevel']
+RETENTION_DAYS = CONFIG['timetable']['rollingRetentionDays']
 WEEKDAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
 
 
@@ -24,7 +32,7 @@ def scheduled_start(scheduled_time=None):
     if now.tzinfo is None:
         raise ValueError('Use an offset-aware scheduled timestamp')
     local = now.astimezone(ZONE)
-    start = local.replace(hour=3, minute=0, second=0, microsecond=0)
+    start = local.replace(hour=START_HOUR, minute=0, second=0, microsecond=0)
     return start if local >= start else start - timedelta(days=1)
 
 
@@ -112,10 +120,10 @@ def build_rolling_timetable(source: Path, output: Path, window_start: datetime) 
     if window_start.tzinfo is None:
         raise ValueError('Window start requires a timezone')
     start = window_start.astimezone(ZONE)
-    if (start.hour, start.minute, start.second, start.microsecond) != (3, 0, 0, 0):
-        raise ValueError('Rolling timetable must start at 03:00 in Brisbane')
+    if (start.hour, start.minute, start.second, start.microsecond) != (START_HOUR, 0, 0, 0):
+        raise ValueError(f'Rolling timetable must start at {START_HOUR:02d}:00 in {ZONE.key}')
     end = start + timedelta(hours=WINDOW_HOURS)
-    data_start = start - timedelta(minutes=20)
+    data_start = start - timedelta(minutes=LOOKBACK_MINUTES)
     if output.exists():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
@@ -125,7 +133,7 @@ def build_rolling_timetable(source: Path, output: Path, window_start: datetime) 
             digest = hashlib.file_digest(file, 'sha256').hexdigest()
         compressed = Path(directory) / 'window.gz'
         with database.open('rb') as file, compressed.open('wb') as wire:
-            with gzip.GzipFile(filename='', fileobj=wire, mode='wb', compresslevel=6, mtime=0) as zipped:
+            with gzip.GzipFile(filename='', fileobj=wire, mode='wb', compresslevel=GZIP_LEVEL, mtime=0) as zipped:
                 shutil.copyfileobj(file, zipped, 1024 * 1024)
         with gzip.open(compressed, 'rb') as zipped:
             if hashlib.file_digest(zipped, 'sha256').hexdigest() != digest:
@@ -135,7 +143,7 @@ def build_rolling_timetable(source: Path, output: Path, window_start: datetime) 
             'schemaVersion': 1, 'timezone': ZONE.key,
             'windowStart': start.isoformat(), 'windowEnd': end.isoformat(),
             'dataStart': data_start.isoformat(), 'generatedAt': datetime.now(timezone.utc).isoformat(),
-            'object': {'key': f'rolling/versions/{digest}/data.sqlite.gz', 'encoding': 'gzip',
+            'object': {'key': f'{VERSIONS_PREFIX}{digest}/{DB_FILENAME}', 'encoding': 'gzip',
                        'bytes': output.stat().st_size, 'sqliteBytes': database.stat().st_size, 'sha256': digest},
         }
 
@@ -182,10 +190,10 @@ def publish_rolling(s3, bucket, archive, manifest):
     s3.put_object(Bucket=bucket, Key=POINTER, Body=json.dumps({**manifest, 'previous': previous}).encode(),
                   ContentType='application/json', **condition)
     keep = {obj['key'], previous['object']['key'] if previous else None}
-    cutoff = datetime.now(timezone.utc) - timedelta(days=3)
-    for page in s3.get_paginator('list_object_versions').paginate(Bucket=bucket, Prefix='rolling/versions/'):
+    cutoff = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
+    for page in s3.get_paginator('list_object_versions').paginate(Bucket=bucket, Prefix=VERSIONS_PREFIX):
         for version in page.get('Versions', ()):
-            if (version['Key'] not in keep and version['Key'].endswith('/data.sqlite.gz')
+            if (version['Key'] not in keep and version['Key'].endswith(f'/{DB_FILENAME}')
                     and version['LastModified'] < cutoff):
                 s3.delete_object(Bucket=bucket, Key=version['Key'], VersionId=version['VersionId'])
     return True

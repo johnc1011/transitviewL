@@ -15,14 +15,24 @@ from contextlib import closing
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from static_data.build import build_database
+from static_data.config import CONFIG
 from static_data.osm_stops import load_or_fetch_osm_stops, stops_bbox
 from static_data.rolling import WINDOW_HOURS, build_rolling_timetable, publish_rolling, scheduled_start
 from static_data.routes import publish_routes
 
-FEED = 'https://gtfsrt.api.translink.com.au/GTFS/SEQ_GTFS.zip'
+FEED = os.environ.get('GTFS_FEED_URL') or CONFIG['feeds']['staticGtfsUrl']
+FEED_TIMEOUT = CONFIG['feeds']['staticDownloadTimeoutSeconds']
+USER_AGENT = CONFIG['feeds']['userAgent']
+ZONE = ZoneInfo(os.environ.get('TRANSIT_TIMEZONE') or CONFIG['city']['timezone'])
+POINTER_KEY = CONFIG['storage']['staticPointerKey']
+VERSIONS_PREFIX = CONFIG['storage']['staticVersionsPrefix']
+DB_FILENAME = CONFIG['storage']['staticDatabaseFilename']
+MAP_ROUTES_FILENAME = CONFIG['storage']['mapRoutesFilename']
+MAX_FULL_DB_BYTES = CONFIG['timetable']['maxFullDbBytes']
+STATIC_RETENTION_DAYS = CONFIG['timetable']['staticRetentionDays']
 
 def map_routes_key(database_key):
-    return database_key.rsplit('/', 1)[0] + '/map-routes.json'
+    return database_key.rsplit('/', 1)[0] + '/' + MAP_ROUTES_FILENAME
 
 def publish_map_routes(s3, bucket, database, database_key):
     with closing(sqlite3.connect(Path(database).resolve().as_uri() + '?mode=ro', uri=True)) as db:
@@ -42,14 +52,14 @@ def cleanup(s3, bucket, manifest, extra_keep=()):
         if item.get('key'): keep.add(item['key'])
         if item.get('metadata'): keep.add(item['metadata']['key'])
     for key in keep:
-        if not isinstance(key, str) or not key.startswith('versions/') or not key.endswith(('/data.sqlite', '/metadata.sqlite')):
+        if not isinstance(key, str) or not key.startswith(VERSIONS_PREFIX) or not key.endswith((f'/{DB_FILENAME}', '/metadata.sqlite')):
             raise ValueError('Invalid retained database key; cleanup stopped')
         s3.head_object(Bucket=bucket, Key=key)
-    keep.update(map_routes_key(key) for key in tuple(keep) if key.endswith('/data.sqlite'))
-    cutoff = datetime.now(timezone.utc) - timedelta(days=1)
-    for page in s3.get_paginator('list_object_versions').paginate(Bucket=bucket, Prefix='versions/'):
+    keep.update(map_routes_key(key) for key in tuple(keep) if key.endswith(f'/{DB_FILENAME}'))
+    cutoff = datetime.now(timezone.utc) - timedelta(days=STATIC_RETENTION_DAYS)
+    for page in s3.get_paginator('list_object_versions').paginate(Bucket=bucket, Prefix=VERSIONS_PREFIX):
         for obj in page.get('Versions', []):
-            if obj['Key'] not in keep and obj['Key'].endswith(('/data.sqlite', '/metadata.sqlite', '/map-routes.json')) and obj['LastModified'] < cutoff:
+            if obj['Key'] not in keep and obj['Key'].endswith((f'/{DB_FILENAME}', '/metadata.sqlite', f'/{MAP_ROUTES_FILENAME}')) and obj['LastModified'] < cutoff:
                 s3.delete_object(Bucket=bucket, Key=obj['Key'], VersionId=obj['VersionId'])
 
 
@@ -57,14 +67,14 @@ def validate_freshness(archive):
     with zipfile.ZipFile(archive) as z, z.open('feed_info.txt') as source:
         info = next(csv.DictReader(io.TextIOWrapper(source, encoding='utf-8-sig')))
     end = datetime.strptime(info['feed_end_date'], '%Y%m%d').date()
-    if end < datetime.now(ZoneInfo('Australia/Brisbane')).date():
+    if end < datetime.now(ZONE).date():
         raise ValueError(f'GTFS feed expired on {end}')
     print(f'GTFS feed valid until {end}')
     return end
 
 def publish(s3, bucket, database, version):
     try:
-        old = s3.get_object(Bucket=bucket, Key='current.json')
+        old = s3.get_object(Bucket=bucket, Key=POINTER_KEY)
         previous = json.loads(old['Body'].read())
         old['Body'].close()
         condition = {'IfMatch': old['ETag']}
@@ -89,14 +99,14 @@ def publish(s3, bucket, database, version):
         print('Transit data unchanged; keeping current version')
         cleanup(s3, bucket, previous)
         return previous
-    if Path(database).stat().st_size > 480 * 1024 * 1024:
+    if Path(database).stat().st_size > MAX_FULL_DB_BYTES:
         raise ValueError('Transit database exceeds the Web Function cache limit')
-    key = f'versions/{version}/data.sqlite'
+    key = f'{VERSIONS_PREFIX}{version}/{DB_FILENAME}'
     upload(database, key, digest)
     publish_map_routes(s3, bucket, database, key)
     old_ref = {k: previous[k] for k in ('key', 'sha256') if k in previous} if previous else None
     manifest = {'key': key, 'sha256': digest, 'publishedAt': datetime.now(timezone.utc).isoformat(), 'previous': old_ref}
-    s3.put_object(Bucket=bucket, Key='current.json', Body=json.dumps(manifest).encode(), ContentType='application/json', **condition)
+    s3.put_object(Bucket=bucket, Key=POINTER_KEY, Body=json.dumps(manifest).encode(), ContentType='application/json', **condition)
     old_previous = (previous or {}).get('previous') or {}
     keep = [old_previous['key']] if old_previous.get('key') else []
     cleanup(s3, bucket, manifest, keep)
@@ -108,8 +118,8 @@ def handler(event, context):
     start = scheduled_start((event or {}).get('scheduledTime'))
     with tempfile.TemporaryDirectory(dir='/tmp') as d:
         archive = Path(d) / 'feed.zip'; database = Path(d) / 'data.sqlite'
-        req = urllib.request.Request(FEED, headers={'User-Agent': 'TranslinkTracker/1.0'})
-        with urllib.request.urlopen(req, timeout=120) as response, archive.open('wb') as f:
+        req = urllib.request.Request(FEED, headers={'User-Agent': USER_AGENT})
+        with urllib.request.urlopen(req, timeout=FEED_TIMEOUT) as response, archive.open('wb') as f:
             while chunk := response.read(1024 * 1024): f.write(chunk)
         feed_end = validate_freshness(archive)
         s3, bucket = boto3.client('s3'), os.environ['DATA_BUCKET']

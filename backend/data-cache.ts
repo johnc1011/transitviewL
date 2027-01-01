@@ -8,7 +8,13 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { createRollingReader } from './rolling-data.js';
-const MAX_FULL_DB_BYTES = 512 * 1024 * 1024;
+import { CONFIG } from './config.js';
+const MAX_FULL_DB_BYTES = CONFIG.timetable.maxFullDbReadBytes;
+const MANIFEST_TTL_MS = CONFIG.timetable.manifestCacheTtlMs;
+const STATIC_POINTER_KEY = CONFIG.storage.staticPointerKey;
+const STATIC_KEY_RE = new RegExp(
+  `^${CONFIG.storage.staticVersionsPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-f0-9]+/${CONFIG.storage.staticDatabaseFilename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+);
 const s3 = new S3Client({});
 let current: { key: string; sha256: string; db: DatabaseSync; path: string } | undefined;
 let checkedAt = 0;
@@ -41,7 +47,7 @@ export async function getArrivalStaticData(nowMs: number, timing?: Timing) {
 
 async function getStaticData(timing?: Timing): Promise<DatabaseSync> {
   const start = performance.now();
-  const cache = current && current.db.isOpen && Date.now() - checkedAt < 60000 ? 'hit' : pending ? 'coalesced' : 'miss';
+  const cache = current && current.db.isOpen && Date.now() - checkedAt < MANIFEST_TTL_MS ? 'hit' : pending ? 'coalesced' : 'miss';
   try {
     if (cache === 'hit') return current!.db;
     pending ??= refresh(timing).finally(() => { pending = undefined; });
@@ -54,7 +60,7 @@ async function refresh(timing?: Timing): Promise<DatabaseSync> {
   try {
     const bucket = process.env.DATA_BUCKET;
     if (!bucket) throw new Error('DATA_BUCKET is not configured');
-    const result = await s3.send(new GetObjectCommand({Bucket:bucket, Key:'current.json'}));
+    const result = await s3.send(new GetObjectCommand({Bucket:bucket, Key:STATIC_POINTER_KEY}));
     const manifest = JSON.parse(await result.Body!.transformToString());
     const fallback = current && {key:current.key, sha256:current.sha256};
     try { return await loadVersion(bucket, manifest, timing); }
@@ -71,7 +77,7 @@ async function refresh(timing?: Timing): Promise<DatabaseSync> {
   }
 }
 async function loadVersion(bucket: string, manifest: {key:string; sha256:string}, timing?: Timing): Promise<DatabaseSync> {
-    if (!/^versions\/[a-f0-9]+\/data\.sqlite$/.test(manifest.key) || !/^[a-f0-9]{64}$/.test(manifest.sha256)) throw new Error('Invalid data manifest');
+    if (!STATIC_KEY_RE.test(manifest.key) || !/^[a-f0-9]{64}$/.test(manifest.sha256)) throw new Error('Invalid data manifest');
     if (current && current.db.isOpen && current.sha256 === manifest.sha256) {
       current.key = manifest.key; checkedAt = Date.now();
       timing?.('timetable_version', {cache:'hit'});

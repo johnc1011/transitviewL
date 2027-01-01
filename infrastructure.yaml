@@ -9,6 +9,46 @@ Parameters:
   RefreshCodeKey:
     Type: String
     Description: S3 object key for the Refresh Lambda zip archive
+  Timezone:
+    Type: String
+    Default: Australia/Brisbane
+    Description: IANA timezone for the daily timetable refresh schedule
+  DailyRefreshSchedule:
+    Type: String
+    Default: cron(0 3 * * ? *)
+    Description: EventBridge Scheduler expression for nightly GTFS refresh
+  CollectorSchedule:
+    Type: String
+    Default: rate(1 minute)
+    Description: EventBridge Scheduler expression for the collector watchdog
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+    Description: CloudWatch Logs retention period in days
+  NoncurrentVersionExpirationDays:
+    Type: Number
+    Default: 14
+    Description: S3 noncurrent object version retention period in days
+  SnapshotKey:
+    Type: String
+    Default: snapshot.json.gz
+    Description: S3 object key for the compressed realtime snapshot
+  DemandKeyId:
+    Type: String
+    Default: realtime
+    Description: DynamoDB Demand table partition key value
+  DemandInactivitySeconds:
+    Type: Number
+    Default: 300
+    Description: Idle threshold in seconds before live collection pauses
+  MetricNamespace:
+    Type: String
+    Default: TransitView/Production
+    Description: CloudWatch custom metric namespace for Refresh and Web alerts
+  CollectorMetricNamespace:
+    Type: String
+    Default: Transitview
+    Description: CloudWatch custom metric namespace for Collector feed alerts
 Resources:
   CollectionDeadLetters:
     Type: AWS::SQS::Queue
@@ -69,7 +109,7 @@ Resources:
                 Resource: !GetAtt Demand.Arn
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
-                Resource: !Sub '${RealtimeData.Arn}/snapshot.json.gz'
+                Resource: !Sub '${RealtimeData.Arn}/${SnapshotKey}'
               - Effect: Allow
                 Action: [s3:ListBucket]
                 Resource: !GetAtt RealtimeData.Arn
@@ -105,7 +145,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${Collector}'
-      RetentionInDays: 7
+      RetentionInDays: !Ref LogRetentionDays
   CheckerRole:
     Type: AWS::IAM::Role
     Properties:
@@ -140,6 +180,8 @@ Resources:
         Variables:
           DEMAND_TABLE: !Ref Demand
           COLLECTOR_FUNCTION: !Ref Collector
+          DEMAND_KEY_ID: !Ref DemandKeyId
+          DEMAND_INACTIVITY_SECONDS: !Ref DemandInactivitySeconds
       Code:
         ZipFile: |
           import os
@@ -151,9 +193,11 @@ Resources:
 
           def handler(event, context):
               global invoker
+              key_id = os.environ.get('DEMAND_KEY_ID', 'realtime')
+              inactivity = int(os.environ.get('DEMAND_INACTIVITY_SECONDS', '300'))
               item = dynamodb.get_item(TableName=os.environ['DEMAND_TABLE'],
-                  Key={'id': {'S': 'realtime'}}, ConsistentRead=True).get('Item', {})
-              if int(item.get('lastActive', {}).get('N', '0')) <= int(time.time()) - 300:
+                  Key={'id': {'S': key_id}}, ConsistentRead=True).get('Item', {})
+              if int(item.get('lastActive', {}).get('N', '0')) <= int(time.time()) - inactivity:
                   return {'status': 'idle'}
               if invoker is None:
                   invoker = boto3.client('lambda')
@@ -164,12 +208,12 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${CollectorChecker}'
-      RetentionInDays: 7
+      RetentionInDays: !Ref LogRetentionDays
   CollectorSchedule:
     Type: AWS::Scheduler::Schedule
     Properties:
       FlexibleTimeWindow: { Mode: 'OFF' }
-      ScheduleExpression: 'rate(1 minute)'
+      ScheduleExpression: !Ref CollectorSchedule
       Target:
         Arn: !GetAtt CollectorChecker.Arn
         RoleArn: !GetAtt SchedulerRole.Arn
@@ -180,7 +224,7 @@ Resources:
       LogGroupName: !Ref CollectorLogs
       FilterPattern: '{ $.event = "feed_error" || $.event = "feed_stale" || $.event = "worker_error" || $.event = "job_error" }'
       MetricTransformations:
-        - MetricNamespace: Transitview
+        - MetricNamespace: !Ref CollectorMetricNamespace
           MetricName: RealtimeFeedProblems
           MetricValue: '1'
   TransitData:
@@ -192,7 +236,7 @@ Resources:
           - Id: ExpireNoncurrentVersions
             Status: Enabled
             NoncurrentVersionExpiration:
-              NoncurrentDays: 14
+              NoncurrentDays: !Ref NoncurrentVersionExpirationDays
           - Id: CleanupDeleteMarkers
             Status: Enabled
             ExpiredObjectDeleteMarker: true
@@ -238,7 +282,7 @@ Resources:
                 Resource: !Sub '${TransitData.Arn}/*'
               - Effect: Allow
                 Action: [s3:GetObject]
-                Resource: !Sub '${RealtimeData.Arn}/snapshot.json.gz'
+                Resource: !Sub '${RealtimeData.Arn}/${SnapshotKey}'
               - Effect: Allow
                 Action: [s3:ListBucket]
                 Resource: !GetAtt RealtimeData.Arn
@@ -289,7 +333,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/lambda/${Refresh}'
-      RetentionInDays: 7
+      RetentionInDays: !Ref LogRetentionDays
   RefreshAsync:
     Type: AWS::Lambda::EventInvokeConfig
     Properties:
@@ -303,7 +347,7 @@ Resources:
       LogGroupName: !Ref RefreshLogs
       FilterPattern: '{ $.event = "routes_error" || ($.event = "routes_published" && $.status = "skipped") }'
       MetricTransformations:
-        - MetricNamespace: TransitView/Production
+        - MetricNamespace: !Ref MetricNamespace
           MetricName: RoutesProblems
           MetricValue: '1'
   SchedulerRole:
@@ -327,8 +371,8 @@ Resources:
     Type: AWS::Scheduler::Schedule
     Properties:
       FlexibleTimeWindow: { Mode: 'OFF' }
-      ScheduleExpression: 'cron(0 3 * * ? *)'
-      ScheduleExpressionTimezone: Australia/Brisbane
+      ScheduleExpression: !Ref DailyRefreshSchedule
+      ScheduleExpressionTimezone: !Ref Timezone
       Target:
         Arn: !GetAtt Refresh.Arn
         RoleArn: !GetAtt SchedulerRole.Arn

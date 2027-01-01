@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { snapshotIsFresh } from './realtime-status.js';
+import { CONFIG } from './config.js';
 
 export async function requestRealtimeStartup(
     authorization: string | undefined,
@@ -19,7 +20,7 @@ export async function requestRealtimeStartup(
     const deadline = new AbortController();
     const snapshot = await Promise.race([
         readSnapshot().catch(() => undefined),
-        delay(500, undefined, { signal: deadline.signal }),
+        delay(CONFIG.realtime.startupReadBudgetMs, undefined, { signal: deadline.signal }),
     ]).finally(() => deadline.abort());
     if (snapshotIsFresh(snapshot, Math.floor(Date.now() / 1000))) {
         return { code: 200, status: 'fresh' };

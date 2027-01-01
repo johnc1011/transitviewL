@@ -8,8 +8,16 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { createGunzip } from 'node:zlib';
+import { CONFIG } from './config.js';
 
-const hour=3600000, lookback=20*60000, maxBytes=128*1024*1024;
+const hour = 3600000;
+const lookback = CONFIG.timetable.rollingLookbackMinutes * 60000;
+const maxBytes = CONFIG.timetable.maxRollingDbBytes;
+const lookaheadHours = CONFIG.timetable.arrivalLookaheadHours;
+const rollingWindowHours = CONFIG.timetable.rollingWindowHours;
+const manifestTtlMs = CONFIG.timetable.manifestCacheTtlMs;
+const rollingVersionsPrefix = CONFIG.storage.rollingVersionsPrefix;
+const rollingDbFilename = CONFIG.storage.rollingDatabaseFilename;
 type Timing = (stage:string, fields:Record<string,string|number>)=>void;
 type Blob = {key:string; sha256:string; bytes:number; sqliteBytes:number};
 type Window = {start:number; end:number; dataStart:number; blob:Blob};
@@ -20,20 +28,20 @@ export function parseRollingManifest(value: any): Window {
   const dataStart=value?.dataStart===undefined ? start : Date.parse(value.dataStart);
   const size=(bytes:unknown) => typeof bytes==='number' && Number.isSafeInteger(bytes) && bytes>0 && bytes<=maxBytes;
   const duration = end - start;
-  if (value?.schemaVersion!==1 || (duration!==36*hour && duration!==42*hour) || !(dataStart>=start-lookback && dataStart<=start) ||
+  if (value?.schemaVersion!==1 || (duration!==36*hour && duration!==rollingWindowHours*hour) || !(dataStart>=start-lookback && dataStart<=start) ||
       typeof blob?.sha256!=='string' || !/^[a-f0-9]{64}$/.test(blob.sha256) ||
-      blob.key!==`rolling/versions/${blob.sha256}/data.sqlite.gz` || blob.encoding!=='gzip' ||
+      blob.key!==`${rollingVersionsPrefix}${blob.sha256}/${rollingDbFilename}` || blob.encoding!=='gzip' ||
       !size(blob.bytes) || !size(blob.sqliteBytes)) throw new Error('Invalid rolling timetable manifest');
   return {start,end,dataStart,blob};
 }
 
 export function coversArrivals(window: Window, now: number) {
-  // The current Arrivals engine looks ahead 16 hours, even for a quiet stop.
-  return now>=window.start && now-lookback>=window.dataStart && now+16*hour<window.end;
+  // The current Arrivals engine looks ahead `lookaheadHours` hours, even for a quiet stop.
+  return now>=window.start && now-lookback>=window.dataStart && now+lookaheadHours*hour<window.end;
 }
 
 export function createRollingReader(client: Pick<S3Client,'send'>, bucket:string,
-    pointer='rolling/current.json', clock=Date.now, onLowDisk?: () => Promise<void>) {
+    pointer=CONFIG.storage.rollingPointerKey, clock=Date.now, onLowDisk?: () => Promise<void>) {
   let windows:Window[]=[];
   let checked=-Infinity;
   let active:{window:Window; db:DatabaseSync; path:string}|undefined;
@@ -90,7 +98,7 @@ export function createRollingReader(client: Pick<S3Client,'send'>, bucket:string
   }
 
   async function refresh(now:number,timing?:Timing) {
-    if (clock()-checked>=60000) {
+    if (clock()-checked>=manifestTtlMs) {
       const response=await client.send(new GetObjectCommand({Bucket:bucket,Key:pointer}));
       const manifest=JSON.parse(await response.Body!.transformToString());
       const next=[parseRollingManifest(manifest)];
@@ -116,7 +124,7 @@ export function createRollingReader(client: Pick<S3Client,'send'>, bucket:string
 
   return {
     async read(now:number,timing?:Timing) {
-      const cache=pending ? 'coalesced' : clock()-checked>=60000 ? 'miss' : 'hit';
+      const cache=pending ? 'coalesced' : clock()-checked>=manifestTtlMs ? 'miss' : 'hit';
       try {
         pending ??= refresh(now,timing).finally(()=>{pending=undefined;});
         await pending;

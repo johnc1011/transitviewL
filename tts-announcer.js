@@ -1,5 +1,8 @@
 globalThis.ArrivalAnnouncer = {
     create(options) {
+        const speechCfg = globalThis.TRANSIT_CONFIG?.frontend?.spokenArrivals || {};
+        const maxAnnouncements = options.maxAnnouncements ?? speechCfg.maxAnnouncements ?? 3;
+        const intervalMs = options.intervalMs ?? speechCfg.intervalMs ?? 30000;
         let enabled = false;
         let valid = false;
         let arrivals = [];
@@ -7,7 +10,7 @@ globalThis.ArrivalAnnouncer = {
 
         function announce() {
             if (!enabled || !valid) return;
-            const live = arrivals.filter(a => !String(a.route || '').includes('*')).slice(0, 3);
+            const live = arrivals.filter(a => !String(a.route || '').includes('*')).slice(0, maxAnnouncements);
             if (!live.length) return;
             const text = live.map(a => {
                 const secs = a.predicted_seconds_int;
@@ -31,7 +34,7 @@ globalThis.ArrivalAnnouncer = {
             enable() {
                 if (enabled) return;
                 enabled = true;
-                timer = options.schedule(announce, 30000);
+                timer = options.schedule(announce, intervalMs);
                 announce();
             },
             disable() {

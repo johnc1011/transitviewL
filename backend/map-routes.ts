@@ -1,7 +1,15 @@
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { MapRoute } from './map-vehicles.js';
+import { CONFIG } from './config.js';
 
-const MAX_MAP_ROUTES_BYTES = 1024 * 1024;
+const MAX_MAP_ROUTES_BYTES = CONFIG.routes.maxMapRoutesBytes;
+const MANIFEST_TTL_MS = CONFIG.timetable.manifestCacheTtlMs;
+const STATIC_POINTER_KEY = CONFIG.storage.staticPointerKey;
+const STATIC_DB_FILENAME = CONFIG.storage.staticDatabaseFilename;
+const MAP_ROUTES_FILENAME = CONFIG.storage.mapRoutesFilename;
+const STATIC_KEY_RE = new RegExp(
+    `^${CONFIG.storage.staticVersionsPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-f0-9]+/${STATIC_DB_FILENAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+);
 const defaultS3 = new S3Client({});
 
 export function createMapRoutesReader(
@@ -15,9 +23,9 @@ export function createMapRoutesReader(
     async function refresh(): Promise<ReadonlyMap<string, MapRoute>> {
         try {
             if (!bucket) throw new Error('DATA_BUCKET is not configured');
-            const manifest = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: 'current.json' }));
+            const manifest = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: STATIC_POINTER_KEY }));
             const { key } = JSON.parse(await manifest.Body!.transformToString());
-            if (typeof key !== 'string' || !/^versions\/[a-f0-9]+\/data\.sqlite$/.test(key)) {
+            if (typeof key !== 'string' || !STATIC_KEY_RE.test(key)) {
                 throw new Error('Invalid map route data version');
             }
             if (cached?.key === key) {
@@ -25,7 +33,7 @@ export function createMapRoutesReader(
                 return cached.routes;
             }
             const response = await s3.send(new GetObjectCommand({
-                Bucket: bucket, Key: key.replace(/data\.sqlite$/, 'map-routes.json'),
+                Bucket: bucket, Key: key.slice(0, -STATIC_DB_FILENAME.length) + MAP_ROUTES_FILENAME,
             }));
             if (Number(response.ContentLength) > MAX_MAP_ROUTES_BYTES) {
                 response.Body?.destroy?.();
@@ -50,7 +58,7 @@ export function createMapRoutesReader(
     }
 
     return function getMapRoutes(): Promise<ReadonlyMap<string, MapRoute>> {
-        if (cached && clock() - cached.checkedAt < 60_000) return Promise.resolve(cached.routes);
+        if (cached && clock() - cached.checkedAt < MANIFEST_TTL_MS) return Promise.resolve(cached.routes);
         pending ??= refresh().finally(() => { pending = undefined; });
         return pending;
     };

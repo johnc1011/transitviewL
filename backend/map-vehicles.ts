@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { feedFreshness } from './realtime-status.js';
 import { getSnapshotIndex } from './realtime-snapshot.js';
 import { createMapOffRouteChecker } from './vehicle-filter.js';
+import { CONFIG } from './config.js';
 
 type Row = Record<string, any>;
 export type MapViewport = { south: number; west: number; north: number; east: number };
@@ -19,7 +20,10 @@ export type MapRoute = { route_short_name: string; route_type: number };
 type RouteLookup = (trip: { trip_id?: string; route_id?: string }) => Row | undefined;
 type OffRouteFilter = (v: Row, lat: number, lon: number, ts: number, maxTripSeq: number) => boolean;
 
-const MAX_MAP_VEHICLES = 100;
+const MAX_MAP_VEHICLES = CONFIG.map.maxVehicles;
+const VEHICLE_MAX_AGE_SEC = CONFIG.realtime.vehicleMaxAgeSeconds;
+const FUTURE_SKEW_SEC = CONFIG.realtime.futureClockSkewSeconds;
+const STALE_AFTER_SEC = CONFIG.realtime.staleAfterSeconds;
 const MODE_BY_TYPE: Record<number, 'train' | 'bus' | 'ferry'> = { 2: 'train', 3: 'bus', 4: 'ferry' };
 
 export function parseMapRequest(params: URLSearchParams): MapViewport | null {
@@ -118,7 +122,7 @@ function collectMapVehicles(
   if (indexed) {
     for (const entry of indexed.validPositions) {
       const ts = entry.tsMap;
-      if (now - ts > 200 || ts > now + 60) continue;
+      if (now - ts > VEHICLE_MAX_AGE_SEC || ts > now + FUTURE_SKEW_SEC) continue;
       const prev = chosen.get(entry.key);
       if (!prev || ts > prev.ts || (ts === prev.ts && cmp(entry.entityId, prev.entity) < 0)) {
         chosen.set(entry.key, {
@@ -145,7 +149,7 @@ function collectMapVehicles(
         !key ||
         !Number.isFinite(lat) || lat < -90 || lat > 90 ||
         !Number.isFinite(lon) || lon < -180 || lon > 180 ||
-        !Number.isFinite(ts) || now - ts > 200 || ts > now + 60
+        !Number.isFinite(ts) || now - ts > VEHICLE_MAX_AGE_SEC || ts > now + FUTURE_SKEW_SEC
       ) continue;
       const prev = chosen.get(key);
       if (!prev || ts > prev.ts || (ts === prev.ts && cmp(entity, prev.entity) < 0)) {
@@ -219,7 +223,7 @@ function collectMapVehicles(
 
   const result: MapVehicleRow[] = [];
   const ids = new Set<string>();
-  const feedLimit = Math.min(Number(feed.feedTimestamp) + 180, Number(feed.lastSuccessfulCheck) + 180);
+  const feedLimit = Math.min(Number(feed.feedTimestamp) + STALE_AFTER_SEC, Number(feed.lastSuccessfulCheck) + STALE_AFTER_SEC);
 
   for (const { x, rows, approaching, isSelected } of candidates) {
     if (viewport && result.length >= MAX_MAP_VEHICLES) break;
@@ -254,7 +258,7 @@ function collectMapVehicles(
       timestamp: x.ts,
       mode,
       approaching_selected_stop: approaching,
-      position_expires_at: Math.min(x.ts + 200, feedLimit),
+      position_expires_at: Math.min(x.ts + VEHICLE_MAX_AGE_SEC, feedLimit),
       route: s?.route || rt?.route_short_name,
       destination: s?.destination || rt?.trip_headsign,
       direction_id: s?.direction_id ?? rt?.direction_id ?? v.trip?.direction_id,

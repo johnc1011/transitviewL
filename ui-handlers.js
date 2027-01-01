@@ -76,7 +76,7 @@ let vehicleInfoAgeTimer = null;
 let currentVehicleTimestamp = null;
 
 // Bounded cache of last feed record per vehicle entity ID
-const MAX_VEHICLE_CSV_CACHE = 50;
+const MAX_VEHICLE_CSV_CACHE = globalThis.TRANSIT_CONFIG?.frontend?.ui?.maxVehicleCsvCache ?? 50;
 const _vehicleCsvData = new Map();
 
 function clearVehicleCsvData(vehicleId) {
@@ -508,8 +508,9 @@ function arrivalDiffSeconds(predSecs, predEpoch, nowMs = Date.now()) {
     if (predEpoch != null && Number.isFinite(Number(predEpoch))) {
         return Number(predEpoch) - nowMs / 1000;
     }
-    const brisbaneSec = Math.floor((((nowMs / 1000) + 36000) % 86400 + 86400) % 86400);
-    let diff = predSecs - brisbaneSec;
+    const utcOffsetSec = globalThis.TRANSIT_CONFIG?.city?.utcOffsetSeconds ?? 36000;
+    const localSec = Math.floor((((nowMs / 1000) + utcOffsetSec) % 86400 + 86400) % 86400);
+    let diff = predSecs - localSec;
     if (diff < -14400) diff += 86400;
     return diff;
 }
@@ -552,7 +553,7 @@ function refreshArrivalCountdowns(nowMs = Date.now()) {
     });
 }
 if (typeof document !== 'undefined' && typeof setInterval === 'function') {
-    setInterval(refreshArrivalCountdowns, 15000);
+    setInterval(refreshArrivalCountdowns, globalThis.TRANSIT_CONFIG?.frontend?.ui?.countdownRefreshMs ?? 15000);
 }
 
 // --- Table Rendering ---

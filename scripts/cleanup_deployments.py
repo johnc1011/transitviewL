@@ -2,9 +2,13 @@
 import argparse
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import boto3
 
-FUNCTION = 'transitview'
+_CONFIG = json.loads((Path(__file__).resolve().parent.parent / 'transitview.config.json').read_text(encoding='utf-8'))
+FUNCTION = _CONFIG['deployment']['defaultStackName']
+DEFAULT_REGION = _CONFIG['deployment']['defaultRegion']
+RETENTION_DAYS = _CONFIG['deployment']['packageRetentionDays']
 PREFIX = f'lambda-web/{FUNCTION}/'
 
 def candidates(refs, versions, endpoint_revisions, now):
@@ -26,7 +30,7 @@ def candidates(refs, versions, endpoint_revisions, now):
                 prior.append(identity)
         keep.update(prior[:2])
     known = set(distinct)
-    cutoff = now - timedelta(days=30)
+    cutoff = now - timedelta(days=RETENTION_DAYS)
     return [(v['Key'], v['VersionId']) for v in versions
             if (v['Key'], v['VersionId']) in known and (v['Key'], v['VersionId']) not in keep
             and v['LastModified'] < cutoff]
@@ -85,13 +89,13 @@ def run(session, apply=False, function_name=FUNCTION):
     for ledger_key in stale_ledger_keys:
         if apply: s3.delete_object(Bucket=bucket, Key=ledger_key)
         print(('Deleted stale ledger ' if apply else 'Would delete stale ledger ') + ledger_key)
-    print(f"{'Deleted' if apply else 'Eligible'}: {len(remove)} package versions; retained current endpoints, three recorded successful packages and packages under 30 days old.")
+    print(f"{'Deleted' if apply else 'Eligible'}: {len(remove)} package versions; retained current endpoints, three recorded successful packages and packages under {RETENTION_DAYS} days old.")
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--profile', default=None)
-    parser.add_argument('--region', default='ap-northeast-1')
+    parser.add_argument('--region', default=DEFAULT_REGION)
     parser.add_argument('--function-name', default=FUNCTION)
     args = parser.parse_args()
     run(boto3.Session(profile_name=args.profile, region_name=args.region), args.apply, args.function_name)

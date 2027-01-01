@@ -1,0 +1,185 @@
+{
+  "city": {
+    "name": "Brisbane",
+    "regionLabel": "the Brisbane region",
+    "timezone": "Australia/Brisbane",
+    "utcOffsetSeconds": 36000,
+    "center": {
+      "lat": -27.4698,
+      "lon": 153.0251
+    },
+    "maxRegionDistanceKm": 150
+  },
+  "feeds": {
+    "userAgent": "TransitView/1.0",
+    "staticGtfsUrl": "https://gtfsrt.api.translink.com.au/GTFS/SEQ_GTFS.zip",
+    "staticDownloadTimeoutSeconds": 120,
+    "realtime": {
+      "positionsUrl": "https://gtfsrt.api.translink.com.au/api/realtime/SEQ/VehiclePositions",
+      "tripsUrl": "https://gtfsrt.api.translink.com.au/api/realtime/SEQ/TripUpdates",
+      "fetchDeadlineSeconds": 20
+    },
+    "osm": {
+      "overpassEndpoints": [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter"
+      ],
+      "queryTimeoutSeconds": 60,
+      "cacheMaxAgeDays": 7,
+      "maxOverrideDistanceMeters": 150,
+      "minValidNodes": 1000,
+      "bboxPadDegrees": 0.05
+    }
+  },
+  "storage": {
+    "demandKeyId": "realtime",
+    "realtimeSnapshotKey": "snapshot.json.gz",
+    "staticPointerKey": "current.json",
+    "staticVersionsPrefix": "versions/",
+    "staticDatabaseFilename": "data.sqlite",
+    "mapRoutesFilename": "map-routes.json",
+    "rollingPointerKey": "rolling/current.json",
+    "rollingVersionsPrefix": "rolling/versions/",
+    "rollingDatabaseFilename": "data.sqlite.gz",
+    "routesPointerKey": "routes/current.json",
+    "routesBlobPrefix": "routes/blobs/",
+    "osmCacheKey": "osm/stops.json"
+  },
+  "compression": {
+    "realtimeSnapshotGzipLevel": 2,
+    "rollingTimetableGzipLevel": 6,
+    "routeGeometryGzipLevel": 6
+  },
+  "realtime": {
+    "inactivitySeconds": 300,
+    "staleAfterSeconds": 180,
+    "futureClockSkewSeconds": 60,
+    "vehicleMaxAgeSeconds": 200,
+    "cadenceSeconds": 10,
+    "pendingGraceSeconds": 45,
+    "ownerLeaseSeconds": 180,
+    "maxSnapshotBytes": 33554432,
+    "snapshotCacheFreshMs": 5000,
+    "snapshotCacheStaleMs": 1000,
+    "startupReadBudgetMs": 500,
+    "demandWakeCooldownSeconds": 2
+  },
+  "timetable": {
+    "rollingStartHour": 3,
+    "rollingWindowHours": 42,
+    "rollingLookbackMinutes": 20,
+    "arrivalLookaheadHours": 16,
+    "maxFullDbBytes": 503316480,
+    "maxFullDbReadBytes": 536870912,
+    "maxRollingDbBytes": 134217728,
+    "manifestCacheTtlMs": 60000,
+    "staticRetentionDays": 1,
+    "rollingRetentionDays": 3
+  },
+  "routes": {
+    "allowedRouteTypes": [2, 3, 4],
+    "activeWindowDays": 14,
+    "retentionDays": 3,
+    "uploadWorkers": 10,
+    "minStartRemainingMs": 120000,
+    "minUploadRemainingMs": 30000,
+    "manifestCacheTtlMs": 60000,
+    "maxManifestBytes": 2097152,
+    "maxBlobBytes": 2097152,
+    "maxDecompressedBlobBytes": 8388608,
+    "maxCacheEntries": 32,
+    "maxCacheBytes": 16777216,
+    "maxMapRoutesBytes": 1048576
+  },
+  "arrivals": {
+    "maxUpcomingArrivals": 10,
+    "scheduledDuplicateWindowSeconds": 420,
+    "passedGraceSeconds": 60,
+    "nextStopGraceSeconds": 15,
+    "offRouteFirstStopMeters": 300,
+    "offRouteNearestStopMeters": 400,
+    "preStartGraceSeconds": 120,
+    "forecastHealthCacheSeconds": 25,
+    "forecastHealthMinSample": 50
+  },
+  "session": {
+    "ttlSeconds": 1800,
+    "touchCoalesceSeconds": 60,
+    "immediateWakeIdleSeconds": 300,
+    "maxSelectedStops": 200,
+    "maxBodyBytes": 100000
+  },
+  "map": {
+    "tileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "tileAttribution": "&copy; OpenStreetMap",
+    "maxZoom": 19,
+    "defaultZoom": 12,
+    "savedLocationZoom": 15,
+    "minStopSelectZoom": 15,
+    "stopSnapCloseZoom": 17,
+    "stopSnapCloseMeters": 30,
+    "stopSnapDefaultMeters": 75,
+    "maxViewportStops": 1500,
+    "maxVehicles": 100,
+    "startupPositionsSpanDegrees": 0.08,
+    "startupPositionsTimeoutMs": 8000,
+    "maxRouteCacheEntries": 32
+  },
+  "frontend": {
+    "localApiOrigin": "http://127.0.0.1:5001",
+    "polling": {
+      "intervalMs": 5000,
+      "requestTimeoutMs": 25000,
+      "fastStartupInitialMs": 500,
+      "fastStartupInitialWindowMs": 10000,
+      "fastStartupSecondaryMs": 1000,
+      "fastStartupSecondaryWindowMs": 30000,
+      "maxBackoffMs": 60000,
+      "jitterMs": 1000
+    },
+    "inactivity": {
+      "idlePromptMs": 900000,
+      "gracePauseMs": 120000
+    },
+    "spokenArrivals": {
+      "intervalMs": 30000,
+      "maxAnnouncements": 3
+    },
+    "ui": {
+      "countdownRefreshMs": 15000,
+      "markerPruneIntervalMs": 1000,
+      "gpsInitialTimeoutMs": 10000,
+      "mapNoticeDurationMs": 3500,
+      "stopsRefreshDebounceMs": 150,
+      "stopsInitialRefreshDelayMs": 600,
+      "maxSavedListNameLength": 30,
+      "maxVehicleCsvCache": 50
+    }
+  },
+  "server": {
+    "localHost": "127.0.0.1",
+    "localPort": 5001,
+    "defaultAllowedOrigins": [
+      "http://localhost:8000",
+      "http://127.0.0.1:8000"
+    ],
+    "requestTimeoutMs": 30000,
+    "headersTimeoutMs": 10000,
+    "keepAliveTimeoutMs": 65000,
+    "routeGeometryCacheSeconds": 3600,
+    "stopsCacheSeconds": 3600
+  },
+  "deployment": {
+    "defaultRegion": "ap-northeast-1",
+    "defaultStackName": "transitview",
+    "dailyRefreshSchedule": "cron(0 3 * * ? *)",
+    "collectorSchedule": "rate(1 minute)",
+    "webMaxEnvironments": 4,
+    "webRateLimit": 100,
+    "logRetentionDays": 7,
+    "noncurrentVersionExpirationDays": 14,
+    "packageRetentionDays": 30,
+    "metricNamespace": "TransitView/Production",
+    "collectorMetricNamespace": "Transitview"
+  }
+}

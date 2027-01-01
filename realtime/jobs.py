@@ -7,11 +7,13 @@ messages. A crash is recovered by the minute watchdog after jobUntil expires.
 import json
 import math
 import uuid
-from realtime.collector import is_active
+from realtime.collector import is_active, INACTIVITY
+from realtime.config import CONFIG
 
-KEY = {'id':'realtime'}
-PENDING_GRACE = 45
-OWNER_SECONDS = 180  # Must exceed the SQS Lambda timeout (120 seconds).
+KEY = {'id': CONFIG['storage']['demandKeyId']}
+PENDING_GRACE = CONFIG['realtime']['pendingGraceSeconds']
+OWNER_SECONDS = CONFIG['realtime']['ownerLeaseSeconds']  # Must exceed the SQS Lambda timeout (120 seconds).
+CADENCE_SECONDS = CONFIG['realtime']['cadenceSeconds']
 
 
 def conditional(error):
@@ -48,7 +50,7 @@ def send(table, queue, url, token, due, now):
 
 
 def claim_chain(table, now, token, owner=None):
-    values = {':token':token, ':now':now, ':cutoff':now-300}
+    values = {':token':token, ':now':now, ':cutoff':now-INACTIVITY}
     if owner is None:
         ownership = ' REMOVE jobOwner'
         values[':until'] = now + PENDING_GRACE
@@ -90,7 +92,7 @@ def process_job(table, queue, url, token, collect, clock, sleep=None):
         return update(table, 'SET jobOwner = :owner, jobUntil = :until',
             'jobToken = :token AND attribute_not_exists(jobOwner) '
             'AND jobDue <= :now AND jobUntil > :now AND lastActive > :cutoff',
-            {':token':token, ':owner':owner, ':until':ts+OWNER_SECONDS, ':now':ts, ':cutoff':ts-300})
+            {':token':token, ':owner':owner, ':until':ts+OWNER_SECONDS, ':now':ts, ':cutoff':ts-INACTIVITY})
     claimed = claim(now)
     if not claimed:
         demand = read_demand(table)
@@ -98,7 +100,7 @@ def process_job(table, queue, url, token, collect, clock, sleep=None):
             if not is_active(demand, now):
                 released = update(table, 'REMOVE jobToken, jobDue, jobUntil, jobOwner',
                     'jobToken = :token AND attribute_not_exists(jobOwner) AND lastActive <= :cutoff',
-                    {':token':token, ':cutoff':now-300})
+                    {':token':token, ':cutoff':now-INACTIVITY})
                 if released: return {'status':'idle','feedRequests':0}
                 demand = read_demand(table)
                 now_f = clock()
@@ -123,14 +125,14 @@ def process_job(table, queue, url, token, collect, clock, sleep=None):
                                 and not is_active(after_sleep, now)):
                             released = update(table, 'REMOVE jobToken, jobDue, jobUntil, jobOwner',
                                 'jobToken = :token AND attribute_not_exists(jobOwner) AND lastActive <= :cutoff',
-                                {':token':token, ':cutoff':now-300})
+                                {':token':token, ':cutoff':now-INACTIVITY})
                             if released: return {'status':'idle','feedRequests':0}
                 elif early > 5:
                     replacement = uuid.uuid4().hex
                     rescheduled = update(table,
                         'SET jobToken = :next',
                         'jobToken = :token AND attribute_not_exists(jobOwner) AND jobDue > :now AND lastActive > :cutoff',
-                        {':next':replacement, ':token':token, ':now':now, ':cutoff':now-300})
+                        {':next':replacement, ':token':token, ':now':now, ':cutoff':now-INACTIVITY})
                     if rescheduled:
                         send(table, queue, url, replacement, due, clock())
                         return {'status':'rescheduled','feedRequests':0,'nextDue':due}
@@ -150,10 +152,10 @@ def finish_job(table, queue, url, token, owner, collect, clock):
     if not is_active(read_demand(table), int(finished)):
         released = update(table, 'REMOVE jobToken, jobDue, jobUntil, jobOwner',
             'jobToken = :token AND jobOwner = :owner AND lastActive <= :cutoff',
-            {':token':token, ':owner':owner, ':cutoff':int(finished)-300})
+            {':token':token, ':owner':owner, ':cutoff':int(finished)-INACTIVITY})
         if released: return {'status':'idle','collectionStatus':result['status']}
     # Preserve start-to-start cadence. Skip missed slots, never build a backlog.
-    due = int(started) + max(1, math.ceil((finished-started)/10))*10
+    due = int(started) + max(1, math.ceil((finished-started)/CADENCE_SECONDS))*CADENCE_SECONDS
     successor = uuid.uuid4().hex
     advanced = update(table,
         'SET jobToken = :next, jobDue = :due, jobUntil = :until REMOVE jobOwner',

@@ -1,8 +1,11 @@
 """Snapshot transitions; AWS and HTTP boundaries live in runtime.py."""
 from concurrent.futures import ThreadPoolExecutor
+from realtime.config import CONFIG
+
 FEEDS = ('positions', 'trips')
-INACTIVITY = 300
-STALE_AFTER = 180
+INACTIVITY = CONFIG['realtime']['inactivitySeconds']
+STALE_AFTER = CONFIG['realtime']['staleAfterSeconds']
+FUTURE_SKEW = CONFIG['realtime']['futureClockSkewSeconds']
 
 
 class CollectionIdle(Exception):
@@ -16,7 +19,7 @@ def is_active(demand, now):
 def feed_status(feed, now):
     timestamp = feed.get('feedTimestamp')
     status = 'unavailable' if 'raw' not in feed else 'stale'
-    if timestamp and -60 <= now - timestamp <= STALE_AFTER and now - feed.get('lastSuccessfulCheck', 0) <= STALE_AFTER:
+    if timestamp and -FUTURE_SKEW <= now - timestamp <= STALE_AFTER and now - feed.get('lastSuccessfulCheck', 0) <= STALE_AFTER:
         status = 'fresh'
     return {k: v for k, v in {**feed, 'status': status,
             'ageSeconds': max(0, now - timestamp) if timestamp else None}.items() if k not in ('raw', 'rawHash')}
@@ -39,7 +42,7 @@ def collect(previous, now, fetch, observe=None):
                 if 'raw' not in old: raise ValueError('304 without a previous snapshot')
             elif status == 200:
                 timestamp = int(raw['header'].get('timestamp', 0)) or None
-                if timestamp and timestamp > now + 60:
+                if timestamp and timestamp > now + FUTURE_SKEW:
                     raise ValueError('Future feed timestamp')
                 if timestamp and old.get('feedTimestamp') and timestamp < old['feedTimestamp']:
                     raise ValueError('Out-of-order feed timestamp')

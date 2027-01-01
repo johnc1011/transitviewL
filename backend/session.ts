@@ -1,3 +1,5 @@
+import { CONFIG } from './config.js';
+
 export type Stop = {
   stop_id: string;
   lat: number;
@@ -14,7 +16,7 @@ export class StopValidationError extends Error {
 }
 
 export function normalizeStops(value: unknown): Stop[] {
-  if (!Array.isArray(value) || value.length > 200) throw new StopValidationError('Invalid stops');
+  if (!Array.isArray(value) || value.length > CONFIG.session.maxSelectedStops) throw new StopValidationError('Invalid stops');
   const seen = new Set<string>();
   const normalized: Stop[] = [];
   for (const raw of value) {

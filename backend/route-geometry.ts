@@ -2,6 +2,7 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
+import { CONFIG } from './config.js';
 
 const gunzipAsync = promisify(gunzip);
 
@@ -14,15 +15,17 @@ type RouteManifest = {
     routes: Record<string, RouteGeometryEntry>;
 };
 
-const MANIFEST_KEY = 'routes/current.json';
-const MANIFEST_TTL_MS = 60_000;
-const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
-const MAX_BLOB_BYTES = 2 * 1024 * 1024;
-const MAX_DECOMPRESSED_BLOB_BYTES = 8 * 1024 * 1024;
-const MAX_CACHE_ENTRIES = 32;
-const MAX_CACHE_BYTES = 16 * 1024 * 1024;
+const MANIFEST_KEY = CONFIG.storage.routesPointerKey;
+const MANIFEST_TTL_MS = CONFIG.routes.manifestCacheTtlMs;
+const MAX_MANIFEST_BYTES = CONFIG.routes.maxManifestBytes;
+const MAX_BLOB_BYTES = CONFIG.routes.maxBlobBytes;
+const MAX_DECOMPRESSED_BLOB_BYTES = CONFIG.routes.maxDecompressedBlobBytes;
+const MAX_CACHE_ENTRIES = CONFIG.routes.maxCacheEntries;
+const MAX_CACHE_BYTES = CONFIG.routes.maxCacheBytes;
 const ROUTE_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
-const BLOB_KEY_RE = /^routes\/blobs\/[A-Za-z0-9_-]{1,32}\/[a-f0-9]{64}\.geojson\.gz$/;
+const BLOB_KEY_RE = new RegExp(
+    `^${CONFIG.storage.routesBlobPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[A-Za-z0-9_-]{1,32}/[a-f0-9]{64}\\.geojson\\.gz$`,
+);
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
 export function isValidRouteName(route: string | null | undefined): route is string {

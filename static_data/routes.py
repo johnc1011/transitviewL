@@ -10,6 +10,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -18,19 +19,24 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 from static_data.bearings import bearing_for_shape
+from static_data.config import CONFIG
 
-FEED = 'https://gtfsrt.api.translink.com.au/GTFS/SEQ_GTFS.zip'
-ZONE = ZoneInfo('Australia/Brisbane')
-ROUTE_TYPES = frozenset({2, 3, 4})
+FEED = os.environ.get('GTFS_FEED_URL') or CONFIG['feeds']['staticGtfsUrl']
+FEED_TIMEOUT = CONFIG['feeds']['staticDownloadTimeoutSeconds']
+USER_AGENT = CONFIG['feeds']['userAgent']
+ZONE = ZoneInfo(os.environ.get('TRANSIT_TIMEZONE') or CONFIG['city']['timezone'])
+ROUTE_TYPES = frozenset(CONFIG['routes']['allowedRouteTypes'])
 WEEKDAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
-WINDOW_DAYS = 14
+WINDOW_DAYS = CONFIG['routes']['activeWindowDays']
 DEDUP_EPSILON = 1e-5
 GENERATOR_VERSION = 3
-ROUTES_POINTER = 'routes/current.json'
-ROUTES_BLOB_PREFIX = 'routes/blobs/'
-MIN_START_REMAINING_MS = 120_000
-MIN_UPLOAD_REMAINING_MS = 30_000
-UPLOAD_WORKERS = 10
+ROUTES_POINTER = CONFIG['storage']['routesPointerKey']
+ROUTES_BLOB_PREFIX = CONFIG['storage']['routesBlobPrefix']
+GZIP_LEVEL = CONFIG['compression']['routeGeometryGzipLevel']
+RETENTION_DAYS = CONFIG['routes']['retentionDays']
+MIN_START_REMAINING_MS = CONFIG['routes']['minStartRemainingMs']
+MIN_UPLOAD_REMAINING_MS = CONFIG['routes']['minUploadRemainingMs']
+UPLOAD_WORKERS = CONFIG['routes']['uploadWorkers']
 
 
 @contextmanager
@@ -442,7 +448,7 @@ def build_routes(
 
 def _gzip_deterministic(data: bytes) -> bytes:
     buf = io.BytesIO()
-    with gzip.GzipFile(filename='', fileobj=buf, mode='wb', compresslevel=6, mtime=0) as gz:
+    with gzip.GzipFile(filename='', fileobj=buf, mode='wb', compresslevel=GZIP_LEVEL, mtime=0) as gz:
         gz.write(data)
     return buf.getvalue()
 
@@ -451,7 +457,7 @@ def _error_code(error: Exception) -> str:
     return str(getattr(error, 'response', {}).get('Error', {}).get('Code', ''))
 
 
-def cleanup_route_blobs(s3, bucket: str, keep: set[str], *, retention_days: int = 3) -> int:
+def cleanup_route_blobs(s3, bucket: str, keep: set[str], *, retention_days: int = RETENTION_DAYS) -> int:
     """Delete unreferenced route blob versions older than retention_days."""
     for key in keep:
         if not isinstance(key, str) or not key.startswith(ROUTES_BLOB_PREFIX) or not key.endswith('.geojson.gz'):
@@ -670,8 +676,8 @@ def publish_routes(
     }
 
 
-def download_feed(destination: Path, url: str = FEED, timeout: int = 120) -> Path:
-    req = urllib.request.Request(url, headers={'User-Agent': 'TranslinkTracker/1.0'})
+def download_feed(destination: Path, url: str = FEED, timeout: int = FEED_TIMEOUT) -> Path:
+    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as response, destination.open('wb') as out:
         while chunk := response.read(1024 * 1024):
             out.write(chunk)

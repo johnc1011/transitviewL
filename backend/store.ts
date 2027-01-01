@@ -2,6 +2,11 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { applyMutation, type Mutation, type Stop } from './session.js';
 import { recordDemand } from './realtime-demand.js';
+import { CONFIG } from './config.js';
+
+const SESSION_TTL_SEC = CONFIG.session.ttlSeconds;
+const TOUCH_COALESCE_SEC = CONFIG.session.touchCoalesceSeconds;
+const IMMEDIATE_WAKE_IDLE_SEC = CONFIG.session.immediateWakeIdleSeconds;
 
 const defaultClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const defaultTable = process.env.SESSION_TABLE!;
@@ -37,7 +42,7 @@ export async function mutateSession(sessionId: string, mutation: Mutation, deps:
     if (mutation.type === 'touch' && !active) return null;
     const item = applyMutation(active ? { ...old } : { sessionId }, mutation);
     item.lastActive = now;
-    item.expiresAt = now + 1800;
+    item.expiresAt = now + SESSION_TTL_SEC;
     item.version = (old?.version ?? 0) + 1;
     try {
       await client.send(new PutCommand({
@@ -46,7 +51,7 @@ export async function mutateSession(sessionId: string, mutation: Mutation, deps:
         ConditionExpression: old ? '#v = :old' : 'attribute_not_exists(sessionId)',
         ...(old ? { ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':old': old.version } } : {}),
       }));
-      const immediate = !active || now - old!.lastActive >= 300;
+      const immediate = !active || now - old!.lastActive >= IMMEDIATE_WAKE_IDLE_SEC;
       try {
         await notifyDemand(immediate);
       } catch (demandError) {
@@ -69,7 +74,7 @@ export async function pollSession(sessionId: string, deps: StoreDeps = {}) {
   const now = clock();
   const result = await client.send(new GetCommand({ TableName: table, Key: { sessionId }, ConsistentRead: true }));
   if (!result.Item || result.Item.expiresAt <= now) return null;
-  if (now - result.Item.lastActive >= 60) {
+  if (now - result.Item.lastActive >= TOUCH_COALESCE_SEC) {
     return await mutateSession(sessionId, { type: 'touch' }, { ...deps, initialItem: result.Item });
   }
   return result.Item;

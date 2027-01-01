@@ -26,8 +26,16 @@ function stripSourceMap(code) {
   return code.replace(/\/\/# sourceMappingURL=[^\r\n]*/g, '').replace(/\/\*# sourceMappingURL=[^*]*\*\//g, '');
 }
 
+const appConfig = JSON.parse(readFileSync(join(root, 'transitview.config.json'), 'utf8'));
+const browserConfig = {
+  city: appConfig.city,
+  map: appConfig.map,
+  frontend: appConfig.frontend,
+};
+const configBootstrap = `/* transitview.config.json */\nglobalThis.TRANSIT_CONFIG = Object.assign(${JSON.stringify(browserConfig)}, globalThis.TRANSIT_CONFIG || {});\n`;
+
 const leafletJs = stripSourceMap(readFileSync(join(root, 'leaflet.js'), 'utf8'));
-const appSource = APP_SCRIPTS.map(file => `/* ${file} */\n` + readFileSync(join(root, file), 'utf8')).join('\n;\n');
+const appSource = configBootstrap + '\n;\n' + APP_SCRIPTS.map(file => `/* ${file} */\n` + readFileSync(join(root, file), 'utf8')).join('\n;\n');
 const wrappedApp = `(function(){\n${appSource}\n}).call(window);\n`;
 
 const transformedJs = await esbuild.transform(wrappedApp, {

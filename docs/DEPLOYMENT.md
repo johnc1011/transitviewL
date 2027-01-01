@@ -14,6 +14,7 @@ TransitView has two halves — and you don't have to set up everything at once:
 
 - **Typical cost:** Under light personal or small-group use, AWS typically costs **pennies to a few dollars per month**, and Cloudflare Pages is **\$0** on its free tier.
 - **Built-in cost guardrails:** Live vehicle collection stops automatically 5 minutes after you close the app, AWS logs auto-delete after 7 days, scaling is capped (`max 4 environments`), and everything lives inside one cleanly removable AWS stack (see [Teardown](#teardown-delete-everything-cleanly)).
+- **Configuration:** All public app defaults (city, GTFS/GTFS-RT URLs, S3 keys, gzip levels, polling timeouts, and scaling limits) live in [`transitview.config.json`](../transitview.config.json) — see **[docs/CONFIGURATION.md](CONFIGURATION.md)**.
 - **Security rule:** Never commit AWS credentials, `deploy.local.psd1`, `.env.secrets.local`, `site-config.json`, or `monitoring/local/` to Git. All of these are already listed in `.gitignore`.
 
 <details>
@@ -56,6 +57,7 @@ Context about this repository:
   - A Node.js 24 AWS Lambda Web Function API (backend/*.ts)
   - A Python 3.13 daily GTFS + OpenStreetMap refresh Lambda (static_data/*.py)
   - A Python 3.13 demand-driven GTFS-RT collector Lambda + SQS chain (realtime/*.py)
+  - Canonical public configuration ([transitview.config.json](transitview.config.json), documented in docs/CONFIGURATION.md)
   - CloudFormation infrastructure (infrastructure.yaml) and bootstrap script (deploy.ps1)
   - A reusable Cloudflare Pages edge proxy with an optional first-time password gate (examples/cloudflare-pages/)
   - An optional StandaloneHealth email-alerting stack (monitoring/)
@@ -86,7 +88,7 @@ Please execute these steps in order:
    - On Windows or with PowerShell 7 (`pwsh`), run:
      `.\deploy.ps1 -Bootstrap -StackName <stack> -Region <region> -ArtifactBucket <bucket>` (add `-Profile <profile>` if using a named profile).
    - Tell me that the initial timetable refresh takes 1–3 minutes so I know it is working normally.
-   - On macOS/Linux without PowerShell, run the exact equivalent steps from `deploy.ps1` using bash + AWS CLI: generate 32-byte random hex `BTV_ORIGIN_SECRET` and `BTV_STARTUP_SECRET` + their SHA-256 hex digests into `.env.secrets.local`, create the private S3 artifact bucket with Block Public Access enabled, package `collector.zip` (using `manylinux2014_x86_64` Python 3.13 binary wheels) and `refresh.zip`, upload both to S3, deploy `infrastructure.yaml` with `CAPABILITY_IAM`, invoke the `Refresh` Lambda synchronously with `--cli-read-timeout 900` until `current.json` exists in `TransitData`, bundle `backend-build/index.js` with `esbuild` and run `aws lambda-web deploy` (`--endpoint-type HomeRegion --auth-type ApplicationManaged --max-environments 4 --rate-limit 100 --create`), set 7-day CloudWatch log retention, and run `scripts/transit_alerts.py`.
+   - On macOS/Linux without PowerShell, run the exact equivalent steps from `deploy.ps1` using bash + AWS CLI: generate 32-byte random hex `BTV_ORIGIN_SECRET` and `BTV_STARTUP_SECRET` + their SHA-256 hex digests into `.env.secrets.local`, create the private S3 artifact bucket with Block Public Access enabled, package `collector.zip` (using `manylinux2014_x86_64` Python 3.13 binary wheels + `transitview.config.json`) and `refresh.zip` (including `transitview.config.json`), upload both to S3, deploy `infrastructure.yaml` with `CAPABILITY_IAM`, invoke the `Refresh` Lambda synchronously with `--cli-read-timeout 900` until `current.json` exists in `TransitData`, bundle `backend-build/index.js` with `esbuild` alongside `transitview.config.json` and run `aws lambda-web deploy` (`--endpoint-type HomeRegion --auth-type ApplicationManaged --max-environments 4 --rate-limit 100 --create`), set 7-day CloudWatch log retention, and run `scripts/transit_alerts.py`.
 
 5. Verify the live AWS backend end to end:
    - Retrieve the deployed Lambda Web Function `https://*.on.aws` endpoint URL via `aws lambda-web list-web-function-endpoints`.

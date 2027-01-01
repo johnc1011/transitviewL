@@ -1,6 +1,15 @@
 /* Serialized conditional polling, shared by the browser and focused tests. */
 globalThis.TransitPolling = {
     create(options) {
+        const pollCfg = globalThis.TRANSIT_CONFIG?.frontend?.polling || {};
+        const intervalMs = options.intervalMs ?? pollCfg.intervalMs ?? 5000;
+        const requestTimeoutMs = options.requestTimeoutMs ?? pollCfg.requestTimeoutMs ?? 25000;
+        const fastInitialMs = options.fastStartupInitialMs ?? pollCfg.fastStartupInitialMs ?? 500;
+        const fastInitialWindowMs = options.fastStartupInitialWindowMs ?? pollCfg.fastStartupInitialWindowMs ?? 10000;
+        const fastSecondaryMs = options.fastStartupSecondaryMs ?? pollCfg.fastStartupSecondaryMs ?? 1000;
+        const fastSecondaryWindowMs = options.fastStartupSecondaryWindowMs ?? pollCfg.fastStartupSecondaryWindowMs ?? 30000;
+        const maxBackoffMs = options.maxBackoffMs ?? pollCfg.maxBackoffMs ?? 60000;
+        const jitterMs = options.jitterMs ?? pollCfg.jitterMs ?? 1000;
         const schedule = options.schedule || setTimeout;
         const cancel = options.cancel || clearTimeout;
         const random = options.random || Math.random;
@@ -28,8 +37,8 @@ globalThis.TransitPolling = {
             startupAt ??= started;
             const controller = new AbortController();
             activeController = controller;
-            requestTimeout = setTimeout(() => controller.abort(), 25000);
-            let next = 5000;
+            requestTimeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+            let next = intervalMs;
             try {
                 if (!restored) {
                     await restore(controller.signal);
@@ -68,9 +77,9 @@ globalThis.TransitPolling = {
                     if (result.changed) options.onData(result.data, result.freshness);
                     startupComplete ||= fresh;
                     if (!startupComplete) {
-                        const startupElapsed = Math.max(clock(), started + 500) - startupAt;
-                        if (startupElapsed < 10000) next = 500;
-                        else if (Math.max(clock(), started + 1000) - startupAt < 30000) next = 1000;
+                        const startupElapsed = Math.max(clock(), started + fastInitialMs) - startupAt;
+                        if (startupElapsed < fastInitialWindowMs) next = fastInitialMs;
+                        else if (Math.max(clock(), started + fastSecondaryMs) - startupAt < fastSecondaryWindowMs) next = fastSecondaryMs;
                     }
                     version = result.version;
                     options.onStatus({ connected: true, freshness: result.freshness, interval:next });
@@ -79,13 +88,13 @@ globalThis.TransitPolling = {
             } catch (error) {
                 if (stopped || run !== generation) return;
                 failures++;
-                next = Math.min(60000, 5000 * 2 ** Math.min(failures, 4)) + Math.floor(random() * 1000);
+                next = Math.min(maxBackoffMs, intervalMs * 2 ** Math.min(failures, 4)) + Math.floor(random() * jitterMs);
                 if (!stopped && run === generation) options.onStatus({ connected: false, error });
             } finally {
                 clearTimeout(requestTimeout);
                 activeController = undefined;
                 busy = false;
-                if (!stopped && !held) { cancel(timer); timer = schedule(tick, run !== generation ? 0 : (next === 5000 || next === 1000 || next === 500) ? Math.max(0, next - (clock() - started)) : next); }
+                if (!stopped && !held) { cancel(timer); timer = schedule(tick, run !== generation ? 0 : (next === intervalMs || next === fastSecondaryMs || next === fastInitialMs) ? Math.max(0, next - (clock() - started)) : next); }
             }
         }
         return {
@@ -100,7 +109,7 @@ globalThis.TransitPolling = {
             start({ restartStartup = false } = {}) {
                 if (restartStartup) { startupAt = undefined; startupComplete = !options.fastStartup; }
                 stopped = false; held = false; cancel(timer);
-                timer = schedule(tick, options.fastStartup && startupAt === undefined ? 0 : Math.floor(random() * 1000));
+                timer = schedule(tick, options.fastStartup && startupAt === undefined ? 0 : Math.floor(random() * jitterMs));
             },
             stop() { stopped = true; generation++; cancel(timer); clearTimeout(requestTimeout); activeController?.abort(); }
         };
@@ -109,10 +118,12 @@ globalThis.TransitPolling = {
 
 globalThis.TransitInactivity = {
     create(options) {
+        const inactivityCfg = globalThis.TRANSIT_CONFIG?.frontend?.inactivity || {};
         const clock = options.clock || Date.now;
         const schedule = options.schedule || setTimeout;
         const cancel = options.cancel || clearTimeout;
-        const idle = 15 * 60 * 1000, grace = 2 * 60 * 1000;
+        const idle = options.idlePromptMs ?? inactivityCfg.idlePromptMs ?? (15 * 60 * 1000);
+        const grace = options.gracePauseMs ?? inactivityCfg.gracePauseMs ?? (2 * 60 * 1000);
         let lastActivity = clock(), state = 'active', timer;
         function check() {
             cancel(timer);

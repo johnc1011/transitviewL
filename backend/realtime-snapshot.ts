@@ -2,7 +2,13 @@ import {S3Client,GetObjectCommand,HeadObjectCommand} from '@aws-sdk/client-s3';
 import {promisify} from 'node:util';
 import {gunzip} from 'node:zlib';
 import {snapshotIsFresh} from './realtime-status.js';
+import {CONFIG} from './config.js';
 const gunzipAsync = promisify(gunzip);
+const SNAPSHOT_KEY = CONFIG.storage.realtimeSnapshotKey;
+const MAX_SNAPSHOT_BYTES = CONFIG.realtime.maxSnapshotBytes;
+const FRESH_CACHE_MS = CONFIG.realtime.snapshotCacheFreshMs;
+const STALE_CACHE_MS = CONFIG.realtime.snapshotCacheStaleMs;
+const STALE_AFTER_SEC = CONFIG.realtime.staleAfterSeconds;
 type Sender={send(command:any):Promise<any>};
 type Timing = (stage: string, fields?: Record<string, string | number>) => void;
 type Row = Record<string, any>;
@@ -102,14 +108,14 @@ export function createSnapshotReader(client:Sender,bucket:string,clock=Date.now)
   let pending:Promise<any>|undefined;
   async function refresh() {
     try {
-      const r=await client.send(new GetObjectCommand({Bucket:bucket,Key:'snapshot.json.gz',IfNoneMatch:etag}));
-      if(Number(r.ContentLength)>32*1024*1024) {
+      const r=await client.send(new GetObjectCommand({Bucket:bucket,Key:SNAPSHOT_KEY,IfNoneMatch:etag}));
+      if(Number(r.ContentLength)>MAX_SNAPSHOT_BYTES) {
         r.Body?.destroy?.();
         throw new Error('Snapshot too large');
       }
       const bytes=await r.Body.transformToByteArray();
-      if(bytes.length>32*1024*1024) throw new Error('Snapshot too large');
-      const expanded=await gunzipAsync(bytes,{maxOutputLength:32*1024*1024});
+      if(bytes.length>MAX_SNAPSHOT_BYTES) throw new Error('Snapshot too large');
+      const expanded=await gunzipAsync(bytes,{maxOutputLength:MAX_SNAPSHOT_BYTES});
       const next=JSON.parse(expanded.toString('utf8'));
       if(next.schemaVersion!==1 || !next.feeds) throw new Error('Unsupported snapshot');
       snapshotIndexCache.set(next, buildSnapshotIndex(next));
@@ -124,7 +130,7 @@ export function createSnapshotReader(client:Sender,bucket:string,clock=Date.now)
   async function read({after, timing}: {after?:number; timing?:Timing} = {}):Promise<any> {
     const started=performance.now();
     const now=clock();
-    const ttl=snapshotIsFresh(snapshot,Math.floor(now/1000)) ? 5000 : 1000;
+    const ttl=snapshotIsFresh(snapshot,Math.floor(now/1000)) ? FRESH_CACHE_MS : STALE_CACHE_MS;
     let cache='hit', freshness='error';
     try {
       if(pending || now-checked>=ttl || (after!==undefined && checked<after)) {
@@ -141,16 +147,16 @@ export function createSnapshotReader(client:Sender,bucket:string,clock=Date.now)
   // Fast startup check: avoid downloading/parsing a stale snapshot when HeadObject proves it is >180s old.
   read.forStartup = async function forStartup({timing}: {timing?:Timing} = {}):Promise<any> {
     const now=clock();
-    const ttl=snapshotIsFresh(snapshot,Math.floor(now/1000)) ? 5000 : 1000;
+    const ttl=snapshotIsFresh(snapshot,Math.floor(now/1000)) ? FRESH_CACHE_MS : STALE_CACHE_MS;
     if (!pending && now-checked<ttl) {
       timing?.('snapshot_read',{durationMs:0,cache:'hit',freshness:snapshotIsFresh(snapshot,Math.floor(now/1000))?'fresh':snapshot?'stale':'missing'});
       return snapshot;
     }
     const headStart=performance.now();
     try {
-      const head=await client.send(new HeadObjectCommand({Bucket:bucket,Key:'snapshot.json.gz'}));
+      const head=await client.send(new HeadObjectCommand({Bucket:bucket,Key:SNAPSHOT_KEY}));
       const lastMod=head?.LastModified instanceof Date ? head.LastModified.getTime() : NaN;
-      if (Number.isFinite(lastMod) && Math.floor(now/1000) - Math.floor(lastMod/1000) > 180) {
+      if (Number.isFinite(lastMod) && Math.floor(now/1000) - Math.floor(lastMod/1000) > STALE_AFTER_SEC) {
         timing?.('snapshot_head',{durationMs:performance.now()-headStart,freshness:'stale'});
         return null;
       }

@@ -15,8 +15,9 @@ import { getMapRoutes } from './map-routes.js';
 import { getRouteGeometry, isValidRouteName } from './route-geometry.js';
 import { pollResponse } from './updates.js';
 import { ORIGIN_SECRET_HEADER, isAuthorizedOriginRequest } from './origin-auth.js';
+import { CONFIG } from './config.js';
 
-const origins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8000,http://127.0.0.1:8000').split(',');
+const origins = (process.env.ALLOWED_ORIGINS || CONFIG.server.defaultAllowedOrigins.join(',')).split(',');
 
 async function ensureOpenDb(prepared: DatabaseSync, reload: () => Promise<DatabaseSync>): Promise<DatabaseSync> {
   if (prepared.isOpen) return prepared;
@@ -99,7 +100,7 @@ const server = http.createServer(async (req, res) => {
       const etag = `"${result.sha256}"`;
       res.setHeader('Content-Type', 'application/geo+json; charset=utf-8');
       res.setHeader('ETag', etag);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', `public, max-age=${CONFIG.server.routeGeometryCacheSeconds}`);
       if (etagMatches(req.headers['if-none-match'], etag)) { res.writeHead(304).end(); return; }
       res.writeHead(200); res.end(result.body); return;
     }
@@ -110,7 +111,7 @@ const server = http.createServer(async (req, res) => {
       const loadTimetable = () => getArrivalStaticData(startedAt);
       const prepared = await loadTimetable();
       const db = await ensureOpenDb(prepared, loadTimetable);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', `public, max-age=${CONFIG.server.stopsCacheSeconds}`);
       reply(200, { stops: stopsInViewport(db, viewport) }); return;
     }
     if (req.method === 'GET' && url.pathname === '/vehicle-info') {
@@ -175,7 +176,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/select-nearest-stop') {
       const lat = Number(parsed.lat), lon = Number(parsed.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) { reply(400, { status: 'error' }); return; }
-      const zoom = Number(parsed.zoom ?? 15);
+      const zoom = Number(parsed.zoom ?? CONFIG.map.savedLocationZoom);
       if (!Number.isFinite(zoom)) { reply(400, { status: 'error' }); return; }
       const loadTimetable = () => getArrivalStaticData(startedAt);
       const prepared = await loadTimetable();
@@ -192,9 +193,9 @@ const server = http.createServer(async (req, res) => {
     reply(500, { status: 'error' });
   }
 });
-server.requestTimeout = 30_000;
-server.headersTimeout = 10_000;
-server.keepAliveTimeout = 65_000;
+server.requestTimeout = CONFIG.server.requestTimeoutMs;
+server.headersTimeout = CONFIG.server.headersTimeoutMs;
+server.keepAliveTimeout = CONFIG.server.keepAliveTimeoutMs;
 
 let shuttingDown = false;
 function shutdown() {
@@ -210,4 +211,4 @@ process.on('SIGINT', shutdown);
 
 const endpoint = process.env.AWS_LAMBDA_HTTP_ENDPOINT;
 if (endpoint) { const [host, port] = endpoint.split(':'); server.listen(Number(port), host); }
-else server.listen(5001, '127.0.0.1');
+else server.listen(Number(process.env.PORT || CONFIG.server.localPort), CONFIG.server.localHost);

@@ -1,6 +1,7 @@
 globalThis.SavedStopLists = {
     create(storage) {
         const key = 'translink_saved_stop_lists';
+        const maxNameLen = globalThis.TRANSIT_CONFIG?.frontend?.ui?.maxSavedListNameLength ?? 30;
         const validStop = stop => Boolean(
             stop
             && typeof stop.stop_id === 'string'
@@ -19,7 +20,7 @@ globalThis.SavedStopLists = {
                     item
                     && typeof item.name === 'string'
                     && item.name.trim()
-                    && item.name.length <= 30
+                    && item.name.length <= maxNameLen
                     && Array.isArray(item.stops)
                     && item.stops.length > 0
                     && item.stops.every(validStop)
@@ -44,7 +45,7 @@ globalThis.SavedStopLists = {
             get: name => all().find(item => item.name === name),
             save(name, stops) {
                 const trimmed = name.trim();
-                if (!trimmed || trimmed.length > 30 || !Array.isArray(stops) || !stops.length || !stops.every(validStop)) {
+                if (!trimmed || trimmed.length > maxNameLen || !Array.isArray(stops) || !stops.length || !stops.every(validStop)) {
                     return false;
                 }
                 const next = [{ name: trimmed, stops, savedAt: Date.now() }, ...all().filter(item => item.name !== trimmed)];

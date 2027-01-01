@@ -3,6 +3,17 @@ import { DatabaseSync } from 'node:sqlite';
 import { snapshotStatus } from './realtime-status.js';
 import { getSnapshotIndex } from './realtime-snapshot.js';
 import { isOffRouteNotStartedFromPath } from './vehicle-filter.js';
+import { CONFIG } from './config.js';
+
+const UTC_OFFSET_SEC = CONFIG.city.utcOffsetSeconds;
+const VEHICLE_MAX_AGE_SEC = CONFIG.realtime.vehicleMaxAgeSeconds;
+const FUTURE_SKEW_SEC = CONFIG.realtime.futureClockSkewSeconds;
+const LOOKBACK_SEC = CONFIG.timetable.rollingLookbackMinutes * 60;
+const LOOKAHEAD_SEC = CONFIG.timetable.arrivalLookaheadHours * 3600;
+const MAX_UPCOMING_ARRIVALS = CONFIG.arrivals.maxUpcomingArrivals;
+const SCHED_DUPLICATE_WINDOW_SEC = CONFIG.arrivals.scheduledDuplicateWindowSeconds;
+const PASSED_GRACE_SEC = CONFIG.arrivals.passedGraceSeconds;
+const NEXT_STOP_GRACE_SEC = CONFIG.arrivals.nextStopGraceSeconds;
 
 type Row = Record<string, any>;
 type ServiceDay = { base: number; date: string; services: Set<string> };
@@ -21,17 +32,17 @@ function hasArrivalSecondsColumn(db: DatabaseSync): boolean {
   arrivalSecondsSupport.set(db, supported);
   return supported;
 }
-const clock = (epoch: number) => new Date((epoch + 36000) * 1000).toISOString().slice(11, 19);
-const dateKey = (epoch: number) => new Date((epoch + 36000) * 1000).toISOString().slice(0, 10).replaceAll('-', '');
+const clock = (epoch: number) => new Date((epoch + UTC_OFFSET_SEC) * 1000).toISOString().slice(11, 19);
+const dateKey = (epoch: number) => new Date((epoch + UTC_OFFSET_SEC) * 1000).toISOString().slice(0, 10).replaceAll('-', '');
 
 function days(db: DatabaseSync, now: number): ServiceDay[] {
-  const midnight = Math.floor((now + 36000) / 86400) * 86400 - 36000;
+  const midnight = Math.floor((now + UTC_OFFSET_SEC) / 86400) * 86400 - UTC_OFFSET_SEC;
   const cached = serviceDaysCache.get(db);
   if (cached && cached.midnight === midnight) return cached.days;
   const result = [-1, 0, 1].map(offset => {
     const base = midnight + offset * 86400;
     const date = dateKey(base);
-    const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date((base + 36000) * 1000).getUTCDay()];
+    const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date((base + UTC_OFFSET_SEC) * 1000).getUTCDay()];
     const services = new Set(
       (db.prepare(`SELECT service_id FROM calendar WHERE start_date<=? AND end_date>=? AND ${weekday}=1`).all(date, date) as Row[]).map(r => r.service_id),
     );
@@ -51,9 +62,9 @@ function belongs(trip: Row, day: { base: number; date: string }, path: Row[], no
   const start = seconds(path[0]?.arrival_time);
   const end = seconds(path.at(-1)?.arrival_time);
   const middle = (start + end) / 2;
-  const brisbaneMidnight = Math.floor((now + 36000) / 86400) * 86400 - 36000;
-  const nearest = Math.round((now - brisbaneMidnight - middle) / 86400);
-  return dateKey(brisbaneMidnight + nearest * 86400) === day.date;
+  const localMidnight = Math.floor((now + UTC_OFFSET_SEC) / 86400) * 86400 - UTC_OFFSET_SEC;
+  const nearest = Math.round((now - localMidnight - middle) / 86400);
+  return dateKey(localMidnight + nearest * 86400) === day.date;
 }
 
 type StopUpdateIndex = {
@@ -135,7 +146,7 @@ function passed(v: Row | undefined, sequence: number, predicted: number, now: nu
   if (v?.current_stop_sequence != null) {
     return Number(v.current_stop_sequence) > sequence || (Number(v.current_stop_sequence) === sequence && v.current_status === 1);
   }
-  return predicted < now - 60;
+  return predicted < now - PASSED_GRACE_SEC;
 }
 
 function extended(predictions: StopPrediction[], v: Row | undefined, now: number) {
@@ -150,7 +161,7 @@ function extended(predictions: StopPrediction[], v: Row | undefined, now: number
   if (v) {
     for (let i = 0; i < predictions.length; i++) {
       const p = predictions[i];
-      if (!p.skipped && !passed(v, p.stop.stop_sequence, p.epoch, now) && p.epoch >= now - 15) {
+      if (!p.skipped && !passed(v, p.stop.stop_sequence, p.epoch, now) && p.epoch >= now - NEXT_STOP_GRACE_SEC) {
         result.next_stop_name = p.stop.stop_name;
         result.next_stop_arrival = clock(p.epoch);
         result.next_stop_arrival_type = p.delay === null ? 'scheduled' : 'predicted';
@@ -192,7 +203,7 @@ export function calculateArrivals(
         const v = e.vehicle;
         if (!v?.trip?.trip_id || !Number.isFinite(v.position?.latitude) || !Number.isFinite(v.position?.longitude)) continue;
         const timestamp = Number(v.timestamp || snapshot.feeds.positions.feedTimestamp);
-        if (now - timestamp > 200 || timestamp > now + 60) continue;
+        if (now - timestamp > VEHICLE_MAX_AGE_SEC || timestamp > now + FUTURE_SKEW_SEC) continue;
         const list = vehicles.get(v.trip.trip_id) || [];
         list.push({ ...v, id: e.id || v.vehicle?.id, timestamp });
         vehicles.set(v.trip.trip_id, list);
@@ -218,7 +229,7 @@ export function calculateArrivals(
     if (!rawList) return [];
     const valid: Row[] = [];
     for (const entry of rawList) {
-      if (now - entry.tsArrivals > 200 || entry.tsArrivals > now + 60) continue;
+      if (now - entry.tsArrivals > VEHICLE_MAX_AGE_SEC || entry.tsArrivals > now + FUTURE_SKEW_SEC) continue;
       valid.push({ ...entry.v, id: entry.id, timestamp: entry.tsArrivals });
     }
     vehicles.set(tripId, valid);
@@ -229,7 +240,7 @@ export function calculateArrivals(
   const arrivals: Row[] = [];
   const map = new Map<string, Row>();
   const stopArrivals: Row = {};
-  const brisbaneMidnight = Math.floor((now + 36000) / 86400) * 86400 - 36000;
+  const localMidnight = Math.floor((now + UTC_OFFSET_SEC) / 86400) * 86400 - UTC_OFFSET_SEC;
 
   if (selectedStops.length > 0) {
     const serviceDays = days(db, now);
@@ -254,25 +265,25 @@ export function calculateArrivals(
       const legacyRows = useArrivalIndex ? null : (stopQuery.all(sid) as Row[]);
       for (const day of serviceDays) {
         if (!day.services.size) continue;
-        const minSec = now - 1200 - day.base;
-        const maxSec = now + 57600 - day.base;
+        const minSec = now - LOOKBACK_SEC - day.base;
+        const maxSec = now + LOOKAHEAD_SEC - day.base;
         if (useArrivalIndex && maxSec < 0) continue;
         const rows = useArrivalIndex ? (stopQuery.all(sid, minSec, maxSec) as Row[]) : legacyRows!;
         for (const row of rows) {
           if (!day.services.has(row.service_id)) continue;
           const arrivalSec = typeof row.arrival_seconds === 'number' ? row.arrival_seconds : seconds(row.arrival_time);
           const scheduled = day.base + arrivalSec;
-          if (scheduled < now - 1200 || scheduled > now + 57600) continue;
+          if (scheduled < now - LOOKBACK_SEC || scheduled > now + LOOKAHEAD_SEC) continue;
 
           const tripUpdates = updates.get(row.trip_id) || [];
           const tripVehicles = getVehiclesForTrip(row.trip_id);
 
           // Fast path: purely scheduled trip with no matching realtime vehicle or trip update.
-          // Defer last-stop lookup until after sorting/slicing to avoid N+1 full-path queries over 16 hours.
+          // Defer last-stop lookup until after sorting/slicing to avoid N+1 full-path queries over the lookahead window.
           const hasPossibleUpdate = tripUpdates.some(u => !u.trip.start_date || u.trip.start_date === day.date);
           const hasPossibleVehicle = tripVehicles.some(v => !v.trip.start_date || v.trip.start_date === day.date);
           if (!hasPossibleUpdate && !hasPossibleVehicle) {
-            if (scheduled < now - 60) continue;
+            if (scheduled < now - PASSED_GRACE_SEC) continue;
             arrivals.push({
               id: `sched_${row.trip_id}_${day.date}`,
               trip_id: row.trip_id,
@@ -284,7 +295,7 @@ export function calculateArrivals(
               stop_id: sid,
               scheduled_arrival: clock(scheduled),
               predicted_arrival: clock(scheduled),
-              predicted_seconds_int: scheduled - brisbaneMidnight,
+              predicted_seconds_int: scheduled - localMidnight,
               predicted_epoch: scheduled,
               is_active: false,
               prediction_type: 'scheduled',
@@ -335,7 +346,7 @@ export function calculateArrivals(
             const p = targetPrediction(predictions, row, update, day.base);
             if (p.skipped) continue;
             const isPassed = passed(v, row.stop_sequence, p.epoch, now);
-            if ((!v && isPassed) || (v && !isPassed && p.epoch < now - 200)) continue;
+            if ((!v && isPassed) || (v && !isPassed && p.epoch < now - VEHICLE_MAX_AGE_SEC)) continue;
             const item: Row = {
               id: v?.id || `sched_${row.trip_id}_${day.date}`,
               trip_id: row.trip_id,
@@ -347,7 +358,7 @@ export function calculateArrivals(
               stop_id: sid,
               scheduled_arrival: clock(scheduled),
               predicted_arrival: clock(p.epoch),
-              predicted_seconds_int: p.epoch - brisbaneMidnight,
+              predicted_seconds_int: p.epoch - localMidnight,
               predicted_epoch: p.epoch,
               is_active: !!v,
               prediction_type: p.delay === null ? 'scheduled' : 'predicted',
@@ -413,7 +424,7 @@ export function calculateArrivals(
       const key = `${a._route}\0${a.direction_id}\0${a.stop_id}`;
       const epochs = activeByKey.get(key);
       if (!epochs) return true;
-      return !epochs.some(ep => Math.abs(ep - a.predicted_epoch) <= 420);
+      return !epochs.some(ep => Math.abs(ep - a.predicted_epoch) <= SCHED_DUPLICATE_WINDOW_SEC);
     });
 
     const populateDestination = (item: Row) => {
@@ -445,7 +456,7 @@ export function calculateArrivals(
       populateDestination(a);
       const { _route, _dayBase, ...clean } = a;
       next.push(clean);
-      if (next.length >= 10) break;
+      if (next.length >= MAX_UPCOMING_ARRIVALS) break;
     }
 
     const healthPositions = indexed && freshPositions ? indexed.positionsByTrip : vehicles;

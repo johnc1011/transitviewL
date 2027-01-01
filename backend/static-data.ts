@@ -1,9 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
+import { CONFIG } from './config.js';
 
 type StopRow = { stop_id: string; stop_name: string; stop_lat: number; stop_lon: number; bearing: number | null };
 export function nearestStop(db: DatabaseSync, lat: number, lon: number, zoom: number) {
-  if (zoom < 15) return null;
-  const threshold = zoom >= 17 ? 30 : 75;
+  if (zoom < CONFIG.map.minStopSelectZoom) return null;
+  const threshold = zoom >= CONFIG.map.stopSnapCloseZoom ? CONFIG.map.stopSnapCloseMeters : CONFIG.map.stopSnapDefaultMeters;
   const radius = threshold / 111000;
   const lonRadius = radius / Math.max(0.01, Math.cos(lat * Math.PI / 180));
   const rows = db.prepare("SELECT stop_id, stop_name, stop_lat, stop_lon, bearing FROM stops WHERE stop_id NOT LIKE 'place_%' AND stop_lat BETWEEN ? AND ? AND stop_lon BETWEEN ? AND ?").all(lat - radius, lat + radius, lon - lonRadius, lon + lonRadius) as StopRow[];
@@ -21,7 +22,7 @@ export function nearestStop(db: DatabaseSync, lat: number, lon: number, zoom: nu
 export function stopsInViewport(
   db: DatabaseSync,
   viewport: { south: number; west: number; north: number; east: number },
-  limit = 1500,
+  limit = CONFIG.map.maxViewportStops,
 ): [number, number, string][] {
   const { south, west, north, east } = viewport;
   const sql = west <= east
@@ -36,7 +37,7 @@ export function stopInfo(db: DatabaseSync, stopId: string, now = new Date()) {
   const stop = db.prepare('SELECT stop_id, stop_name FROM stops WHERE stop_id=?').get(stopId) as { stop_id: string; stop_name: string } | undefined;
   if (!stop) return null;
   const rows = db.prepare('SELECT DISTINCT r.route_short_name, t.service_id FROM stop_times st JOIN trips t ON st.trip_id=t.trip_id JOIN routes r ON r.route_id=t.route_id WHERE st.stop_id=?').all(stopId) as RouteRow[];
-  const shifted = new Date(now.getTime() + 10 * 3600000);
+  const shifted = new Date(now.getTime() + CONFIG.city.utcOffsetSeconds * 1000);
   const midnight = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const active = new Set<string>();

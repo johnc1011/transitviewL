@@ -194,6 +194,7 @@ A primary goal of moving from a traditional server to AWS Lambda was avoiding th
 
 | Path | Purpose |
 | --- | --- |
+| `transitview.config.json` | Canonical application configuration (city, GTFS/GTFS-RT URLs, S3 keys, compression, polling & timeouts — see [docs/CONFIGURATION.md](docs/CONFIGURATION.md)) |
 | `index.html`, `app.js`, `*.js`, `styles.css` | Web UI source (bundled into `transitview.min.{js,css}` via `npm run build`) |
 | `backend/` | Node.js 24 web API that runs inside the AWS Lambda Web Function |
 | `realtime/` | Python demand-driven live vehicle collector (runs only while users are active) |
@@ -236,13 +237,14 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a beginner-friendly guide c
 - Testing the live app in your local browser first or hosting it online with Cloudflare Pages (including an optional first-time password gate).
 - Optional email alerting with `StandaloneHealth`.
 
-### Adapting TransitView to Another City
+### Adapting TransitView to Another City (or Tuning Settings)
 
-TransitView is configured for Brisbane / South East Queensland (TransLink) by default, but adapting it to another city that publishes standard GTFS timetable and GTFS-RT live feeds only requires updating:
-1. **Static timetable feed URL & timezone:** `FEED` and `Australia/Brisbane` in [static_data/refresh.py](static_data/refresh.py), [static_data/rolling.py](static_data/rolling.py), [static_data/routes.py](static_data/routes.py), and `DailyRefresh` in [infrastructure.yaml](infrastructure.yaml).
-2. **Live vehicle/trip feed URLs:** `URLS` in [realtime/runtime.py](realtime/runtime.py).
-3. **Default map center & region radius:** `BRISBANE_CENTER` and `MAX_REGION_DISTANCE_KM` in [app.js](app.js) (plus local timezone offset helpers in [backend/arrivals.ts](backend/arrivals.ts) and [ui-handlers.js](ui-handlers.js)).
-4. **OpenStreetMap stop code matching (optional):** `extract_stop_id` in [static_data/osm_stops.py](static_data/osm_stops.py).
+All city, feed, storage, compression, polling, timeout, and deployment defaults live in one file: **[`transitview.config.json`](transitview.config.json)** (documented in **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)**).
+
+To adapt TransitView to another city that publishes standard GTFS and GTFS-RT feeds:
+1. Update the **`city`** and **`feeds`** sections in [`transitview.config.json`](transitview.config.json) (city name, center coordinates, timezone, UTC offset, static GTFS zip URL, and live GTFS-RT URLs).
+2. *(Optional)* Adjust `extract_stop_id` in [static_data/osm_stops.py](static_data/osm_stops.py) if your city's OpenStreetMap stop `ref` tags use a format other than 6-digit zero-padded stop codes.
+3. Run `npm run build`, verify tests, and deploy with `.\deploy.ps1` (which propagates `transitview.config.json` to the frontend bundle, Web Function, Python Lambdas, and CloudFormation stack).
 
 ---
 

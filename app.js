@@ -206,8 +206,17 @@ function createStartupTiming() {
 
 const startupTiming = createStartupTiming();
 
+const APP_CONFIG = globalThis.TRANSIT_CONFIG || {};
+const CITY_CONFIG = APP_CONFIG.city || {};
+const MAP_CONFIG = APP_CONFIG.map || {};
+const UI_CONFIG = APP_CONFIG.frontend?.ui || {};
+const CITY_CENTER = {
+    lat: CITY_CONFIG.center?.lat ?? -27.4698,
+    lon: CITY_CONFIG.center?.lon ?? 153.0251,
+};
+
 function getApiUrl(endpoint) {
-    return (window.TRANSIT_API_ORIGIN || 'http://localhost:5001') + endpoint;
+    return (window.TRANSIT_API_ORIGIN || APP_CONFIG.frontend?.localApiOrigin || 'http://127.0.0.1:5001') + endpoint;
 }
 
 function readSavedState() {
@@ -228,8 +237,8 @@ const initialViewCenter = (
     Number.isFinite(Number(initialSavedState.lastLocation.lon))
 )
     ? [Number(initialSavedState.lastLocation.lat), Number(initialSavedState.lastLocation.lon)]
-    : [-27.4698, 153.0251];
-const initialViewZoom = initialSavedState?.lastLocation ? 15 : 12;
+    : [CITY_CENTER.lat, CITY_CENTER.lon];
+const initialViewZoom = initialSavedState?.lastLocation ? (MAP_CONFIG.savedLocationZoom ?? 15) : (MAP_CONFIG.defaultZoom ?? 12);
 
 const map = L.map('map', { zoomControl: false, boxZoom: false }).setView(initialViewCenter, initialViewZoom);
 L.DomEvent.disableClickPropagation(document.getElementById('session-status'));
@@ -248,9 +257,9 @@ if (recenterBtnEl) {
     };
     recenterControl.addTo(map);
 }
-const baseTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
+const baseTiles = L.tileLayer(MAP_CONFIG.tileUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: MAP_CONFIG.maxZoom ?? 19,
+    attribution: MAP_CONFIG.tileAttribution || '&copy; OpenStreetMap'
 });
 let finishMapTiles;
 baseTiles.on('loading', () => { finishMapTiles ??= startupTiming.begin(); });
@@ -288,7 +297,7 @@ function showMapNotice(message) {
     el.textContent = message;
     el.hidden = false;
     clearTimeout(mapNoticeTimer);
-    mapNoticeTimer = setTimeout(() => { el.hidden = true; }, 3500);
+    mapNoticeTimer = setTimeout(() => { el.hidden = true; }, globalThis.TRANSIT_CONFIG?.frontend?.ui?.mapNoticeDurationMs ?? 3500);
 }
 
 let livePolling = null;
@@ -371,7 +380,7 @@ function pruneVehicles() {
 
 function startMarkerExpiryTimer() {
     if (markerExpiryTimer || !showAllMap || sessionPaused) return;
-    markerExpiryTimer = setInterval(pruneVehicles, 1000);
+    markerExpiryTimer = setInterval(pruneVehicles, globalThis.TRANSIT_CONFIG?.frontend?.ui?.markerPruneIntervalMs ?? 1000);
 }
 
 function stopMarkerExpiryTimer() {
@@ -563,12 +572,15 @@ function requestSelectionSync() {
     }).catch(error => console.error('[Sync]', error));
 }
 
-const BRISBANE_CENTER = { lat: -27.4698, lon: 153.0251 };
-const MAX_REGION_DISTANCE_KM = 150; // 150km buffer for Greater Brisbane
+const BRISBANE_CENTER = {
+    lat: globalThis.TRANSIT_CONFIG?.city?.center?.lat ?? -27.4698,
+    lon: globalThis.TRANSIT_CONFIG?.city?.center?.lon ?? 153.0251,
+};
+const MAX_REGION_DISTANCE_KM = globalThis.TRANSIT_CONFIG?.city?.maxRegionDistanceKm ?? 150;
 
 let isRegionWarningDismissed = safeStorageGet(sessionStore, 'translink_tracker_region_dismissed') === 'true';
 
-const MAX_ROUTE_CACHE_ENTRIES = 32;
+const MAX_ROUTE_CACHE_ENTRIES = globalThis.TRANSIT_CONFIG?.map?.maxRouteCacheEntries ?? 32;
 const routeCache = new Map();
 function getCachedRoute(routeNum) {
     if (!routeCache.has(routeNum)) return undefined;
@@ -1797,7 +1809,7 @@ function initStopHoverCursor() {
     }
 
     async function refreshStops() {
-        if (map.getZoom() < 15) {
+        if (map.getZoom() < (globalThis.TRANSIT_CONFIG?.map?.minStopSelectZoom ?? 15)) {
             screenPoints = [];
             setHoveredStop(-1);
             clearStopDots();
@@ -1846,13 +1858,13 @@ function initStopHoverCursor() {
     map.on('moveend', () => {
         dragging = false;
         clearTimeout(settleTimer);
-        settleTimer = setTimeout(refreshStops, 150);
+        settleTimer = setTimeout(refreshStops, globalThis.TRANSIT_CONFIG?.frontend?.ui?.stopsRefreshDebounceMs ?? 150);
     });
     map.on('zoomend', () => {
         dragging = false;
         updateStopDotSizes();
         clearTimeout(settleTimer);
-        settleTimer = setTimeout(refreshStops, 150);
+        settleTimer = setTimeout(refreshStops, globalThis.TRANSIT_CONFIG?.frontend?.ui?.stopsRefreshDebounceMs ?? 150);
     });
     map.on('resize', projectStops);
     if (canHover) {
@@ -1884,11 +1896,21 @@ function initStopHoverCursor() {
         });
     }
 
-    settleTimer = setTimeout(refreshStops, 600);
+    settleTimer = setTimeout(refreshStops, globalThis.TRANSIT_CONFIG?.frontend?.ui?.stopsInitialRefreshDelayMs ?? 600);
 }
 
 // --- Init ---
 async function init() {
+    const regionTextEl = document.getElementById('region-warning-text');
+    const cityCfg = globalThis.TRANSIT_CONFIG?.city;
+    if (regionTextEl && cityCfg?.name && cityCfg?.regionLabel) {
+        regionTextEl.textContent = `${cityCfg.name} Transit Tracker is intended for ${cityCfg.regionLabel}.`;
+    }
+    const savedListInput = document.getElementById('saved-list-name');
+    const maxListLen = globalThis.TRANSIT_CONFIG?.frontend?.ui?.maxSavedListNameLength;
+    if (savedListInput && maxListLen) {
+        savedListInput.maxLength = maxListLen;
+    }
     loadStateFromLocalStorage();
     updateSelectedStopsBadge();
     updateSavedListsBadge();
@@ -1911,7 +1933,7 @@ async function init() {
 
     const finishGps = startupTiming.begin();
     // A permission prompt can remain open while the map is already usable.
-    const gpsDeadline = setTimeout(endInitialLocation, 10000);
+    const gpsDeadline = setTimeout(endInitialLocation, globalThis.TRANSIT_CONFIG?.frontend?.ui?.gpsInitialTimeoutMs ?? 10000);
     function endInitialLocation() {
         clearTimeout(gpsDeadline);
         map.off('locationfound locationerror', endInitialLocation);

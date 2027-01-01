@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { CONFIG } from './config.js';
 
 type Row = Record<string, any>;
 
-export const OFF_ROUTE_FIRST_STOP_M = 300;
-export const OFF_ROUTE_NEAREST_STOP_M = 400;
-export const PRE_START_GRACE_SEC = 120;
+export const OFF_ROUTE_FIRST_STOP_M = CONFIG.arrivals.offRouteFirstStopMeters;
+export const OFF_ROUTE_NEAREST_STOP_M = CONFIG.arrivals.offRouteNearestStopMeters;
+export const PRE_START_GRACE_SEC = CONFIG.arrivals.preStartGraceSeconds;
+const UTC_OFFSET_SEC = CONFIG.city.utcOffsetSeconds;
 
 export function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const rad = Math.PI / 180;
@@ -26,11 +28,11 @@ export function scheduledStartEpoch(firstArrSec: number, vehicleTs: number, star
     const y = Number(startDate.slice(0, 4));
     const m = Number(startDate.slice(4, 6));
     const d = Number(startDate.slice(6, 8));
-    return Math.floor(Date.UTC(y, m - 1, d) / 1000) - 36000 + firstArrSec;
+    return Math.floor(Date.UTC(y, m - 1, d) / 1000) - UTC_OFFSET_SEC + firstArrSec;
   }
-  const brisbaneMidnight = Math.floor((vehicleTs + 36000) / 86400) * 86400 - 36000;
-  const offsetDays = Math.round((vehicleTs - brisbaneMidnight - firstArrSec) / 86400);
-  return brisbaneMidnight + offsetDays * 86400 + firstArrSec;
+  const localMidnight = Math.floor((vehicleTs + UTC_OFFSET_SEC) / 86400) * 86400 - UTC_OFFSET_SEC;
+  const offsetDays = Math.round((vehicleTs - localMidnight - firstArrSec) / 86400);
+  return localMidnight + offsetDays * 86400 + firstArrSec;
 }
 
 /**

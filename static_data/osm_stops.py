@@ -11,15 +11,16 @@ import urllib.request
 import zipfile
 
 from botocore.exceptions import ClientError
+from static_data.config import CONFIG
 
-OSM_CACHE_KEY = 'osm/stops.json'
-OVERPASS_ENDPOINTS = (
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-)
-MAX_OVERRIDE_DISTANCE_M = 150.0
-CACHE_MAX_AGE_DAYS = 7
-MIN_VALID_OSM_NODES = 1000
+OSM_CACHE_KEY = CONFIG['storage']['osmCacheKey']
+OVERPASS_ENDPOINTS = tuple(CONFIG['feeds']['osm']['overpassEndpoints'])
+OVERPASS_TIMEOUT = CONFIG['feeds']['osm']['queryTimeoutSeconds']
+USER_AGENT = CONFIG['feeds']['userAgent']
+BBOX_PAD = CONFIG['feeds']['osm']['bboxPadDegrees']
+MAX_OVERRIDE_DISTANCE_M = float(CONFIG['feeds']['osm']['maxOverrideDistanceMeters'])
+CACHE_MAX_AGE_DAYS = CONFIG['feeds']['osm']['cacheMaxAgeDays']
+MIN_VALID_OSM_NODES = CONFIG['feeds']['osm']['minValidNodes']
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -45,7 +46,7 @@ def extract_stop_id(gtfs_stop_id: str | None, ref: str | None) -> str | None:
     return None
 
 
-def stops_bbox(archive: Path, pad: float = 0.05) -> tuple[float, float, float, float] | None:
+def stops_bbox(archive: Path, pad: float = BBOX_PAD) -> tuple[float, float, float, float] | None:
     """Compute (south, west, north, east) bounding box from stops.txt inside a GTFS zip."""
     min_lat = min_lon = math.inf
     max_lat = max_lon = -math.inf
@@ -108,7 +109,7 @@ def normalize_osm_elements(elements: list[dict]) -> list[list]:
 def fetch_osm_stops(
     bbox: tuple[float, float, float, float],
     endpoints: tuple[str, ...] = OVERPASS_ENDPOINTS,
-    timeout: int = 60,
+    timeout: int = OVERPASS_TIMEOUT,
 ) -> list[list]:
     south, west, north, east = bbox
     box_str = f'{south:.4f},{west:.4f},{north:.4f},{east:.4f}'
@@ -131,7 +132,7 @@ def fetch_osm_stops(
                 endpoint,
                 data=payload,
                 headers={
-                    'User-Agent': 'TranslinkTracker/1.0',
+                    'User-Agent': USER_AGENT,
                     'Accept-Encoding': 'gzip',
                 },
             )

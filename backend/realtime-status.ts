@@ -1,8 +1,13 @@
+import { CONFIG } from './config.js';
+
+const FUTURE_SKEW = CONFIG.realtime.futureClockSkewSeconds;
+const STALE_AFTER = CONFIG.realtime.staleAfterSeconds;
+
 export function feedFreshness(feed: any, now: number) {
   if (feed?.raw === undefined) return 'unavailable';
   const timestamp = Number(feed.feedTimestamp || 0);
   const age = now - timestamp;
-  return timestamp && age >= -60 && age <= 180 && now - Number(feed.lastSuccessfulCheck || 0) <= 180 ? 'fresh' : 'stale';
+  return timestamp && age >= -FUTURE_SKEW && age <= STALE_AFTER && now - Number(feed.lastSuccessfulCheck || 0) <= STALE_AFTER ? 'fresh' : 'stale';
 }
 export function snapshotIsFresh(snapshot: any, now: number) {
   return feedFreshness(snapshot?.feeds?.positions, now) === 'fresh' &&

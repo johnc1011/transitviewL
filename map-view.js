@@ -51,13 +51,14 @@ globalThis.TransitMapView = {
     },
 
     startupPositions(map, positions, now) {
+        const maxVehicles = globalThis.TRANSIT_CONFIG?.map?.maxVehicles ?? 100;
         const rect = this.boundsRect(map.getBounds());
         const center = map.getCenter();
         return positions
             .filter(v => v.position_expires_at > now && this.containsRect(rect, v.lat, v.lon))
             .map(v => ({ vehicle: v, distance: map.distance(center, [v.lat, v.lon]) }))
             .sort((a, b) => a.distance - b.distance)
-            .slice(0, 100)
+            .slice(0, maxVehicles)
             .map(({ vehicle }) => vehicle);
     },
 };

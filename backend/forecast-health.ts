@@ -1,4 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { CONFIG } from './config.js';
+
+const CACHE_TTL_SEC = CONFIG.arrivals.forecastHealthCacheSeconds;
+const MIN_SAMPLE = CONFIG.arrivals.forecastHealthMinSample;
 
 type Coverage = { total:number; matched:number };
 const cache = new WeakMap<DatabaseSync,{time:number; key:string; state:string}>();
@@ -21,13 +25,13 @@ export function forecastHealth(db:DatabaseSync, now:number, positions:Map<string
   if(!freshTrips) return 'unavailable';
   const key=freshPositions?'both':'trips';
   const prev=cache.get(db);
-  if(prev && prev.key===key && now>=prev.time && now-prev.time<25) return prev.state;
+  if(prev && prev.key===key && now>=prev.time && now-prev.time<CACHE_TTL_SEC) return prev.state;
   try {
     const updates=coverage(db,trips.keys());
     const vehicles=coverage(db,freshPositions?positions.keys():[]);
-    const samples=[updates,vehicles].filter(s=>s.total>=50);
+    const samples=[updates,vehicles].filter(s=>s.total>=MIN_SAMPLE);
     const mismatch=samples.some(s=>s.matched*2<s.total);
-    const state=mismatch?'mismatch':updates.total>=50?'healthy':'unknown';
+    const state=mismatch?'mismatch':updates.total>=MIN_SAMPLE?'healthy':'unknown';
     if(samples.length) console.info(mismatch?'TransitForecastMismatch':'TransitForecastMatched',
       JSON.stringify({updates,vehicles}));
     cache.set(db,{time:now,key,state});

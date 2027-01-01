@@ -10,7 +10,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Optional git-ignored local overrides (see deploy.local.psd1.example).
+# Load canonical application configuration (transitview.config.json) and optional git-ignored local overrides (deploy.local.psd1).
+$appConfigPath = Join-Path $PSScriptRoot 'transitview.config.json'
+$appConfig = Get-Content $appConfigPath -Raw | ConvertFrom-Json
 $localConfigPath = Join-Path $PSScriptRoot 'deploy.local.psd1'
 $localConfig = if (Test-Path $localConfigPath) { Import-PowerShellDataFile $localConfigPath } else { @{} }
 if (-not $Profile -and $localConfig.Profile) { $Profile = [string]$localConfig.Profile }
@@ -19,8 +21,8 @@ if (-not $StackName -and $localConfig.StackName) { $StackName = [string]$localCo
 if (-not $ArtifactBucket -and $localConfig.ArtifactBucket) { $ArtifactBucket = [string]$localConfig.ArtifactBucket }
 if (-not $StaticDeployDir -and $localConfig.StaticDeployDir) { $StaticDeployDir = [string]$localConfig.StaticDeployDir }
 
-if (-not $Region) { $Region = if ($env:AWS_REGION) { $env:AWS_REGION } else { 'ap-northeast-1' } }
-if (-not $StackName) { $StackName = 'transitview' }
+if (-not $Region) { $Region = if ($env:AWS_REGION) { $env:AWS_REGION } else { [string]$appConfig.deployment.defaultRegion } }
+if (-not $StackName) { $StackName = [string]$appConfig.deployment.defaultStackName }
 
 $aws = (Get-Command aws -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
 if (-not $aws) { $aws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe' }
@@ -157,6 +159,7 @@ python -m pip install --platform manylinux2014_x86_64 --implementation cp --pyth
 if ($LASTEXITCODE -ne 0) { throw 'Collector dependency installation failed' }
 New-Item -ItemType Directory -Force .aws-build\collector\realtime | Out-Null
 Copy-Item realtime\*.py .aws-build\collector\realtime -Force
+Copy-Item transitview.config.json .aws-build\collector\transitview.config.json -Force
 'from realtime.runtime import handler' | Set-Content .aws-build/collector/index.py -Encoding utf8
 @'
 import pathlib, sys, zipfile
@@ -177,6 +180,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Collector packaging failed' }
 Remove-Item -Recurse -Force .aws-build\refresh -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force .aws-build\refresh\static_data | Out-Null
 Copy-Item static_data\*.py .aws-build\refresh\static_data -Force
+Copy-Item transitview.config.json .aws-build\refresh\transitview.config.json -Force
 python .aws-build/make_zip.py .aws-build/refresh .aws-build/refresh.zip
 if ($LASTEXITCODE -ne 0) { throw 'Refresh packaging failed' }
 
@@ -196,7 +200,22 @@ foreach ($artifact in @(
     }
 }
 
-& $aws cloudformation deploy --stack-name $StackName --template-file infrastructure.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --parameter-overrides "ArtifactBucket=$ArtifactBucket" "CollectorCodeKey=$collectorKey" "RefreshCodeKey=$refreshKey" --region $region @profileArgs --no-cli-pager
+$cfnParams = @(
+    "ArtifactBucket=$ArtifactBucket",
+    "CollectorCodeKey=$collectorKey",
+    "RefreshCodeKey=$refreshKey",
+    "Timezone=$($appConfig.city.timezone)",
+    "DailyRefreshSchedule=$($appConfig.deployment.dailyRefreshSchedule)",
+    "CollectorSchedule=$($appConfig.deployment.collectorSchedule)",
+    "LogRetentionDays=$($appConfig.deployment.logRetentionDays)",
+    "NoncurrentVersionExpirationDays=$($appConfig.deployment.noncurrentVersionExpirationDays)",
+    "SnapshotKey=$($appConfig.storage.realtimeSnapshotKey)",
+    "DemandKeyId=$($appConfig.storage.demandKeyId)",
+    "DemandInactivitySeconds=$($appConfig.realtime.inactivitySeconds)",
+    "MetricNamespace=$($appConfig.deployment.metricNamespace)",
+    "CollectorMetricNamespace=$($appConfig.deployment.collectorMetricNamespace)"
+)
+& $aws cloudformation deploy --stack-name $StackName --template-file infrastructure.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --parameter-overrides @cfnParams --region $region @profileArgs --no-cli-pager
 if ($LASTEXITCODE -ne 0) { throw 'Infrastructure deployment failed' }
 
 $outputs = & $aws cloudformation describe-stacks --stack-name $StackName --region $region @profileArgs --query 'Stacks[0].Outputs' --output json | ConvertFrom-Json
@@ -208,14 +227,15 @@ $demand = ($outputs | Where-Object OutputKey -eq DemandTable).OutputValue
 $realtime = ($outputs | Where-Object OutputKey -eq RealtimeBucket).OutputValue
 $collector = ($outputs | Where-Object OutputKey -eq CollectorFunction).OutputValue
 
-$currentProbe = Invoke-AwsProbe @('s3api', 'head-object', '--bucket', $bucket, '--key', 'current.json', '--region', $region, '--no-cli-pager')
+$staticPointerKey = [string]$appConfig.storage.staticPointerKey
+$currentProbe = Invoke-AwsProbe @('s3api', 'head-object', '--bucket', $bucket, '--key', $staticPointerKey, '--region', $region, '--no-cli-pager')
 if ($currentProbe.ExitCode -ne 0) {
     if ($Bootstrap) {
         Write-Host "No published transit data yet; invoking $refresh synchronously (this may take 1-3 minutes)..."
         & $aws lambda invoke --function-name $refresh --payload '{}' --cli-binary-format raw-in-base64-out --cli-read-timeout 900 .aws-build/refresh-init.json --region $region @profileArgs --no-cli-pager | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Initial $refresh invocation failed. Check CloudWatch logs for /aws/lambda/$refresh." }
-        $currentProbe = Invoke-AwsProbe @('s3api', 'head-object', '--bucket', $bucket, '--key', 'current.json', '--region', $region, '--no-cli-pager')
-        if ($currentProbe.ExitCode -ne 0) { throw "Initial $refresh completed without publishing current.json. Check CloudWatch logs." }
+        $currentProbe = Invoke-AwsProbe @('s3api', 'head-object', '--bucket', $bucket, '--key', $staticPointerKey, '--region', $region, '--no-cli-pager')
+        if ($currentProbe.ExitCode -ne 0) { throw "Initial $refresh completed without publishing $staticPointerKey. Check CloudWatch logs." }
     } else {
         throw "No published transit data. Re-run with -Bootstrap or invoke $refresh and check its logs before deploying the web function."
     }
@@ -225,6 +245,7 @@ Remove-Item -Recurse -Force .aws-build\web -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force .aws-build\web | Out-Null
 npx esbuild backend-build/index.js --bundle --platform=node --target=node24 --format=esm --minify --external:node:sqlite "--banner:js=import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" --outfile=.aws-build/web/index.js
 if ($LASTEXITCODE -ne 0) { throw 'Web bundle packaging failed' }
+Copy-Item transitview.config.json .aws-build\web\transitview.config.json -Force
 '{"type":"module"}' | Set-Content .aws-build/web/package.json -Encoding utf8
 $webEnvironment = @(
     '--env', "SESSION_TABLE=$table", '--env', "DATA_BUCKET=$bucket",
@@ -233,7 +254,7 @@ $webEnvironment = @(
     '--env', "BTV_STARTUP_SECRET_SHA256=$startupSecretHash",
     '--env', "BTV_ORIGIN_SECRET_SHA256=$originSecretHash"
 )
-& $aws lambda-web deploy --name $functionName --code .aws-build/web --entry-point index.js --execution-role-arn $role @webEnvironment --region $region @profileArgs --endpoint-type HomeRegion --auth-type ApplicationManaged --max-environments 4 --rate-limit 100 --create --no-cli-pager
+& $aws lambda-web deploy --name $functionName --code .aws-build/web --entry-point index.js --execution-role-arn $role @webEnvironment --region $region @profileArgs --endpoint-type HomeRegion --auth-type ApplicationManaged --max-environments $appConfig.deployment.webMaxEnvironments --rate-limit $appConfig.deployment.webRateLimit --create --no-cli-pager
 if ($LASTEXITCODE -ne 0) { throw 'Web Function deployment failed' }
 
 $cleanupArgs = @('scripts/cleanup_deployments.py', '--apply', '--region', $region, '--function-name', $functionName)
@@ -244,7 +265,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Deployment package cleanup failed; deployment 
 foreach ($group in @("/aws/lambda/web/$functionName", "/aws/lambda/web/$functionName.local")) {
     $logProbe = Invoke-AwsProbe @('logs', 'describe-log-groups', '--log-group-name-prefix', $group, '--region', $region, '--query', "logGroups[?logGroupName=='$group'].logGroupName", '--output', 'text', '--no-cli-pager')
     if ($logProbe.ExitCode -eq 0 -and $logProbe.Output.Trim() -eq $group) {
-        & $aws logs put-retention-policy --log-group-name $group --retention-in-days 7 --region $region @profileArgs
+        & $aws logs put-retention-policy --log-group-name $group --retention-in-days $appConfig.deployment.logRetentionDays --region $region @profileArgs
         if ($LASTEXITCODE -ne 0) { throw "Could not set retention on $group" }
     }
 }

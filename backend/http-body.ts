@@ -1,4 +1,6 @@
-export const MAX_BODY_BYTES = 100_000;
+import { CONFIG } from './config.js';
+
+export const MAX_BODY_BYTES = CONFIG.session.maxBodyBytes;
 
 export class HttpError extends Error {
   status: number;

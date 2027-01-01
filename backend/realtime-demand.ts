@@ -1,13 +1,14 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { CONFIG } from './config.js';
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const lambda = new LambdaClient({});
 type Sender = { send(command: any): Promise<any> };
 
 export async function signalDemand(client: Sender, invoker: Sender, table: string, collector: string, now: number, immediate = false) {
-  const key = {id:'realtime'};
-  const until = now + 2;
+  const key = {id: CONFIG.storage.demandKeyId};
+  const until = now + CONFIG.realtime.demandWakeCooldownSeconds;
   if (immediate) {
     // Fast path for cold startup: record lastActive, refreshAt, and wakeUntil in one DynamoDB round trip.
     let claimed = false;
