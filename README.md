@@ -161,6 +161,18 @@ For TransitView, this made moving off a traditional server much simpler than usi
 
 ---
 
+## Practical Takeaways From This LAMP → Lambda Migration
+
+Many teams still assume serverless cannot replace a data-heavy web app without always-on databases, 24/7 background containers, or runaway billing risk. This repo demonstrates five practical patterns that challenge those assumptions:
+
+- **You often don't need an always-on cloud database:** For read-heavy datasets that update on a schedule (timetables, catalogs, reference data), compiling data into a compact SQLite file in S3 and querying it with Node.js 24's built-in `node:sqlite` removes the fixed monthly cost of a managed database server.
+- **Frequent live polling doesn't require a 24/7 container:** A demand-driven SQS-chained Lambda collector fetches external feeds every 20 seconds only while users are active and shuts down automatically 5 minutes after the last request, using atomic DynamoDB locking and conditional S3 writes to avoid duplicate work.
+- **Edge pre-warming hides cold starts without slowing page load:** When a visitor opens the app, the edge proxy sends an asynchronous background `POST /startup` wake (`waitUntil`) before the page finishes rendering — warming the Lambda Web Function and live collector while the browser is still drawing the map.
+- **Cost ceilings belong in infrastructure, not just billing alerts:** Hard scaling and rate limits (`--max-environments 4 --rate-limit 100`), fail-closed origin auth (`BTV_ORIGIN_SECRET_SHA256`), optional edge password gating, client inactivity auto-pause, 7-day log retention, and automated S3/package cleanup bound operating costs by design.
+- **AI-assisted apps can still meet operational standards:** Despite starting as a Vibe Coding experiment, the stack is defined in Infrastructure-as-Code ([infrastructure.yaml](infrastructure.yaml)), verified by 239 offline tests in GitHub Actions CI, protected by strict CSP and origin auth, and paired with decoupled health alerting ([monitoring/](monitoring/README.md)).
+
+---
+
 ## Keeping Operating Costs Minimal
 
 A primary goal of moving from a traditional server to AWS Lambda was avoiding the fixed monthly cost of always-on servers and cloud databases. Under light personal or small-group usage, the AWS footprint typically costs **pennies to a few dollars per month** (plus \$0 on Cloudflare Pages' free tier), compared to tens of dollars per month for an always-on server and database:
