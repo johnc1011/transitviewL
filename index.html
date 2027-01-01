@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Real-Time Vehicle Tracker</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#111827">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+
+    <!-- Bundled styles and application script -->
+    <link rel="stylesheet" href="transitview.min.css?v=b844f42fdd">
+    <script defer src="transitview.min.js?v=8de97ca04b"></script>
+</head>
+
+<body>
+    <div id="inactivity-overlay" class="inactivity-overlay" hidden>
+        <section class="inactivity-dialog" role="dialog" aria-modal="true" aria-labelledby="inactivity-title" aria-describedby="inactivity-message">
+            <h2 id="inactivity-title">Are you still using TransitView?</h2>
+            <p id="inactivity-message">Live updates will pause in two minutes unless you continue.</p>
+            <button id="inactivity-continue" type="button">Keep session active</button>
+        </section>
+    </div>
+    <div id="drawer-overlay" class="drawer-overlay"></div>
+    <aside id="side-drawer" class="side-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-hidden="true">
+        <div class="drawer-header">
+            <h2 id="drawer-title">Menu</h2>
+            <button id="close-drawer-btn" class="drawer-close-btn" type="button" aria-label="Close menu">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div class="menu-sections">
+            <section class="menu-section" aria-labelledby="menu-section-stops">
+                <h3 id="menu-section-stops" class="menu-section-title">Stops</h3>
+                <div class="menu-items">
+                    <div class="menu-accordion">
+                        <button id="manage-stops-btn" class="menu-btn expandable-btn" type="button" aria-expanded="false" aria-controls="stops-list-panel">
+                            <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" />
+                                <circle cx="12" cy="10" r="2.5" />
+                            </svg>
+                            <span class="menu-btn-label">Selected Stops</span>
+                            <span id="selected-stops-count" class="menu-badge">0</span>
+                            <span class="chevron" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="6 9 12 15 18 9"></polyline>
+                                </svg>
+                            </span>
+                        </button>
+                        <div id="stops-list-panel" class="stops-list-expansion" style="display: none;">
+                            <div id="stops-list-content" class="stops-list-content">
+                                <p class="loading-stops">Loading...</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="menu-accordion">
+                        <button id="saved-lists-btn" class="menu-btn expandable-btn" type="button" aria-expanded="false" aria-controls="saved-lists-panel">
+                            <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                            </svg>
+                            <span class="menu-btn-label">Saved Stop Lists</span>
+                            <span id="saved-lists-count" class="menu-badge">0</span>
+                            <span class="chevron" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="6 9 12 15 18 9"></polyline>
+                                </svg>
+                            </span>
+                        </button>
+                        <div id="saved-lists-panel" class="saved-lists-panel" hidden>
+                            <div class="saved-list-form">
+                                <label class="sr-only" for="saved-list-name">List name</label>
+                                <input id="saved-list-name" type="text" maxlength="30" placeholder="Name current stops (e.g. Work)" autocomplete="off">
+                                <button id="saved-list-save" class="saved-list-save-btn" type="button" disabled>Save</button>
+                            </div>
+                            <p id="saved-lists-status" role="status" aria-live="polite"></p>
+                            <div id="saved-lists-content"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="menu-section" aria-labelledby="menu-section-prefs">
+                <h3 id="menu-section-prefs" class="menu-section-title">Preferences</h3>
+                <div class="menu-items">
+                    <label class="menu-btn toggle-menu-item" for="show-all-map-toggle">
+                        <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="4" y="4" width="16" height="13" rx="3" />
+                            <path d="M4 11h16" />
+                            <path d="M7 20l1-3M17 20l-1-3" />
+                            <circle cx="8" cy="14.5" r="0.8" fill="currentColor" />
+                            <circle cx="16" cy="14.5" r="0.8" fill="currentColor" />
+                        </svg>
+                        <span class="menu-btn-copy">
+                            <span class="menu-btn-title">Show All Vehicles</span>
+                            <span class="menu-btn-subtitle">Display all live vehicles in view</span>
+                        </span>
+                        <span class="toggle-switch">
+                            <input type="checkbox" id="show-all-map-toggle" role="switch" aria-label="Show all vehicles on map">
+                            <span class="toggle-slider"></span>
+                        </span>
+                    </label>
+
+                    <label id="tts-toggle-row" class="menu-btn toggle-menu-item" for="tts-toggle-btn">
+                        <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                        </svg>
+                        <span class="menu-btn-copy">
+                            <span class="menu-btn-title">Spoken Arrivals</span>
+                            <span id="tts-toggle-subtitle" class="menu-btn-subtitle">Read next 3 live arrivals every 30s</span>
+                        </span>
+                        <span class="toggle-switch">
+                            <input type="checkbox" id="tts-toggle-btn" role="switch" aria-label="Enable spoken arrivals">
+                            <span class="toggle-slider"></span>
+                        </span>
+                    </label>
+                </div>
+            </section>
+        </div>
+
+        <footer class="drawer-footer">
+            <h3 class="menu-section-title">App</h3>
+            <div class="menu-items">
+                <button id="about-btn" class="menu-btn menu-btn--subtle" type="button">
+                    <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="12" y1="16" x2="12" y2="12" />
+                        <line x1="12" y1="8" x2="12.01" y2="8" />
+                    </svg>
+                    <span class="menu-btn-label">About</span>
+                </button>
+                <button id="complete-reset-btn" class="menu-btn menu-btn--danger" type="button">
+                    <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                        <path d="M10 11v6M14 11v6" />
+                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                    </svg>
+                    <span class="menu-btn-label">Reset All Data</span>
+                </button>
+            </div>
+        </footer>
+    </aside>
+
+    <section id="startup-timing" class="startup-timing" aria-labelledby="startup-timing-title" hidden>
+        <header>
+            <h2 id="startup-timing-title">Startup timing (ms)</h2>
+            <button id="startup-timing-dismiss" type="button" aria-label="Dismiss startup timing">&times;</button>
+        </header>
+        <p id="session-status-message" role="status">Connecting to live transit data…</p>
+        <p>Elapsed from page navigation</p>
+        <dl aria-live="polite">
+            <dt>TTFB</dt>
+            <dd id="startup-timing-ttfb">Waiting</dd>
+            <dt>First paint (FCP)</dt>
+            <dd id="startup-timing-fcp">Waiting</dd>
+            <dt>Scheduled arrivals</dt>
+            <dd id="startup-timing-scheduled">Waiting</dd>
+            <dt>Predicted arrivals</dt>
+            <dd id="startup-timing-predicted">Waiting</dd>
+            <dt>Vehicles</dt>
+            <dd id="startup-timing-vehicles">Waiting</dd>
+            <dt>GPS data received</dt>
+            <dd id="startup-timing-gps">Waiting</dd>
+            <dt class="startup-timing-total">Startup complete</dt>
+            <dd id="startup-timing-complete" class="startup-timing-total">Waiting</dd>
+        </dl>
+    </section>
+
+    <div class="container">
+        <div id="map">
+            <button id="session-status" type="button" aria-label="Startup timing"
+                aria-controls="startup-timing" aria-expanded="false" aria-describedby="session-status-message"
+                title="Startup timing. Connecting to live transit data…"></button>
+            <!-- Region Warning Banner -->
+            <div id="region-warning" class="region-warning" style="display: none;">
+                <span class="warning-icon">📍</span>
+                <span>Brisbane Transit Tracker is intended for the Brisbane region.</span>
+                <button id="dismiss-region-warning" class="region-warning-btn">Try it anyway</button>
+            </div>
+
+            <button id="hamburger-menu" class="hamburger-menu" type="button" aria-label="Open menu" aria-controls="side-drawer" aria-expanded="false">
+                <div class="menu-line long"></div>
+                <div class="menu-line short"></div>
+            </button>
+
+            <button id="recenter-btn" class="hud-recenter-btn" type="button" aria-label="Recentre on GPS" title="Recentre on GPS">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="7" />
+                    <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+                    <line x1="12" y1="2" x2="12" y2="5" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                    <line x1="2" y1="12" x2="5" y2="12" />
+                    <line x1="19" y1="12" x2="22" y2="12" />
+                </svg>
+            </button>
+
+        </div>
+        <div id="bottom-panel-container">
+            <div class="arrivals-panel-header">
+                <span class="arrivals-panel-live-dot"></span>
+                <div class="arrivals-panel-header-text">
+                    <span class="arrivals-panel-header-eyebrow" id="forecast-label">Waiting for arrivals</span>
+                    <span class="arrivals-panel-header-title">Upcoming Arrivals</span>
+                </div>
+            </div>
+            <div id="panel-header" role="button" tabindex="0" aria-label="Expand arrivals" aria-expanded="false" aria-controls="vehicle-arrivals-content">
+                <div class="drag-handle">
+                    <div class="drag-handle-bar"></div>
+                </div>
+                <span id="header-text">
+                    <span class="arrivals-label">Arrivals</span>
+                    <span id="mobile-forecast-status" class="mobile-forecast-status" hidden></span>
+                    <svg class="arrivals-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none"
+                        stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="18 15 12 9 6 15"></polyline>
+                    </svg>
+                </span>
+            </div>
+            <div id="vehicle-arrivals-content">
+                <div id="no-stops-message" style="display: none;">
+                    <svg class="no-stops-icon" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="12" y1="8" x2="12" y2="12"/>
+                        <line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <span>No stops selected</span>
+                    <span class="no-stops-hint">Zoom in on the map and tap near any transit stop to see arrivals here.</span>
+                </div>
+                <div id="arrivals-section" style="display: none;">
+                    <div id="arrivals-container"></div>
+                </div>
+            </div>
+        </div>
+        <!-- Mobile Vehicle Info Box - shown at bottom of screen on mobile -->
+        <div id="mobile-vehicle-info-box" class="mobile-vehicle-info-box">
+            <div class="mobile-vehicle-info-box-header">
+                <span class="mobile-vehicle-info-box-title"></span>
+                <div class="vehicle-card-actions">
+                <button class="vehicle-details-toggle" type="button" aria-label="Show more details" aria-expanded="false" aria-controls="vehicle-advanced" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 15 12 9 18 15" /></svg>
+                </button>
+                <button class="mobile-vehicle-info-box-close" aria-label="Close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
+                </button>
+                </div>
+            </div>
+            <div class="mobile-vehicle-info-box-meta"></div>
+        </div>
+    </div>
+
+    <!-- About Modal -->
+    <div id="about-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>About</h3>
+                <button id="close-about-btn" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p>This web app was originally written in January 2026 as an experiment in Vibe Coding. No code was
+                    written by a human. Use at your own risk.</p>
+                <p>In late 2026 it was converted from a traditional LAMP stack to run serverlessly on AWS Lambda as an
+                    experiment in migrating LAMP applications to Lambda while keeping operating costs minimal.</p>
+                <p id="about-contact" hidden><a id="about-contact-link"></a></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reset Confirmation Modal -->
+    <div id="reset-confirm-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 style="color: var(--red);">⚠️ Complete Data Reset</h3>
+                <button id="cancel-reset-x-btn" class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p><strong>This action is permanent and cannot be undone.</strong></p>
+                <p>By proceeding, you will:</p>
+                <ul style="padding-left: 20px; color: var(--gray-600); line-height: 1.6; margin-bottom: 20px;">
+                    <li>Delete all selected stops.</li>
+                    <li>Delete all named stop lists saved on this device.</li>
+                    <li>Reset your saved GPS location and map preferences.</li>
+                    <li>Wipe all session data from the server.</li>
+                </ul>
+                <div class="modal-footer">
+                    <button id="cancel-reset-btn" class="modal-btn modal-btn-secondary">Cancel</button>
+                    <button id="confirm-reset-btn" class="modal-btn modal-btn-danger">🗑️ Reset Everything</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>

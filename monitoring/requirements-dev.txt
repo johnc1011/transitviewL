@@ -1,0 +1,7 @@
+boto3>=1.35,<2
+PyYAML>=6,<7
+tzdata
+moto[dynamodb,sns,s3,sqs,cloudwatch]>=5,<6
+jsonschema>=4,<5
+ruff>=0.9
+cfn-lint>=1,<2

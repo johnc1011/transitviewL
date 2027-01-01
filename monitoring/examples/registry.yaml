@@ -1,0 +1,37 @@
+schema_version: 1
+destinations:
+  operations: stack
+  finance: arn:aws:sns:ap-southeast-2:111122223333:FinanceAlerts
+targets:
+  invoices:
+    type: callback
+    arn: arn:aws:lambda:ap-southeast-2:111122223333:function:invoice-health:stable
+  exports:
+    type: lambda_metric
+    function: export-worker
+  backlog:
+    type: sqs_depth
+    url: https://sqs.ap-southeast-2.amazonaws.com/111122223333/export-dead-letters
+  website:
+    type: https
+    url: https://example.org/health
+  output:
+    type: s3_object
+    bucket: sample-export-data
+    key: daily.csv
+  orders:
+    type: metric
+    namespace: Example/Orders
+    metric: ItemsProcessed
+    dimensions: {Stage: demo}
+profiles:
+  - file: invoices.yaml
+    app_id: invoices
+    environment: demo
+    targets: [invoices]
+    destination: finance
+  - file: export.yaml
+    app_id: export
+    environment: demo
+    targets: [exports, backlog, website, output, orders]
+    destination: operations

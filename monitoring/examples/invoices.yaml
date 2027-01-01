@@ -1,0 +1,16 @@
+schema_version: 1
+app_id: invoices
+environment: demo
+timezone: UTC
+destination: finance
+interval_minutes: 5
+checks:
+  - id: custom_checks
+    type: callback
+    target: invoices
+    timeout_seconds: 15
+    results:
+      - id: overdue
+        action: Review invoices awaiting approval.
+      - id: reconciliation
+        recover_after: 2

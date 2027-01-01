@@ -1,0 +1,19 @@
+schema_version: 1
+app_id: monitor
+environment: aws
+destination: operations
+checks:
+  - id: errors
+    type: lambda_metric
+    target: checker
+    metric: Errors
+    window_minutes: 15
+    critical_gte: 1
+    missing: idle
+  - id: throttles
+    type: lambda_metric
+    target: checker
+    metric: Throttles
+    window_minutes: 15
+    critical_gte: 1
+    missing: idle

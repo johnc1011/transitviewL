@@ -1,0 +1,91 @@
+schema_version: 1
+app_id: transitview
+environment: production
+display_name: TransitView
+timezone: Australia/Brisbane
+destination: operations
+interval_minutes: 5
+checks:
+  - id: checker_errors
+    type: lambda_metric
+    target: tv_checker
+    metric: Errors
+    statistic: Sum
+    window_minutes: 10
+    critical_gte: 1
+    missing: idle
+    action: Inspect CollectorChecker Lambda logs.
+  - id: checker_missing
+    type: lambda_metric
+    target: tv_checker
+    metric: Invocations
+    statistic: Sum
+    window_minutes: 10
+    critical_lte: 0
+    missing: critical
+    action: Check the EventBridge Scheduler CollectorSchedule rule.
+  - id: collector_errors
+    type: lambda_metric
+    target: tv_collector
+    metric: Errors
+    statistic: Sum
+    window_minutes: 10
+    critical_gte: 1
+    missing: idle
+    action: Inspect Collector Lambda logs.
+  - id: collector_dlq
+    type: sqs_depth
+    target: tv_dlq
+    critical_gte: 1
+    recover_after: 2
+    action: Inspect failed messages in CollectionDeadLetters and Collector logs.
+  - id: collector_feed
+    type: metric
+    target: tv_feed_problems
+    statistic: Sum
+    window_minutes: 10
+    critical_gte: 1
+    missing: idle
+    action: Inspect Collector logs for feed_error, feed_stale, or job_error events.
+  - id: refresh_errors
+    type: lambda_metric
+    target: tv_refresh
+    metric: Errors
+    statistic: Sum
+    window_minutes: 15
+    critical_gte: 1
+    missing: idle
+    action: Inspect Refresh Lambda logs.
+  - id: timetable_size
+    type: metric
+    target: tv_size
+    statistic: Maximum
+    window_minutes: 1440
+    warning_gte: 420
+    critical_gte: 450
+    missing: idle
+    action: Review GTFS SQLite size before it approaches the 480 MiB Web Function limit.
+  - id: timetable_stale
+    type: s3_object
+    target: tv_rolling_manifest
+    measure: age_hours
+    warning_gte: 26
+    critical_gte: 30
+    action: Check DailyRefresh schedule and Refresh Lambda logs for missed daily runs.
+  - id: routes_problems
+    type: metric
+    target: tv_routes_problems
+    statistic: Sum
+    window_minutes: 1440
+    critical_gte: 1
+    missing: idle
+    action: Inspect Refresh Lambda logs for routes_error or skipped route publishing.
+  - id: forecast_mismatch
+    type: metric
+    target: tv_forecast_mismatch
+    statistic: Minimum
+    window_minutes: 5
+    critical_gte: 1
+    fail_after: 2
+    missing: idle
+    action: Compare live GTFS-RT trip IDs against the active static timetable in Web logs.

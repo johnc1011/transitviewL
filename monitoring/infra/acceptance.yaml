@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Disposable callback and notification capture for standalone checker acceptance tests
+Parameters:
+  Topic:
+    Type: String
+Resources:
+  Capture:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 3600
+      SqsManagedSseEnabled: true
+  Delivery:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Capture]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: sns.amazonaws.com}
+            Action: sqs:SendMessage
+            Resource: !GetAtt Capture.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref Topic
+  Listen:
+    Type: AWS::SNS::Subscription
+    DependsOn: Delivery
+    Properties:
+      Protocol: sqs
+      Endpoint: !GetAtt Capture.Arn
+      TopicArn: !Ref Topic
+  Backlog:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 3600
+      SqsManagedSseEnabled: true
+  CallbackRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+  Callback:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 5
+      Role: !GetAtt CallbackRole.Arn
+      Code:
+        ZipFile: |
+          def handler(event, context):
+              assert event["schema_version"] == 1
+              assert event["check_ids"] == ["batch", "totals"]
+              assert event["window_end"] - event["window_start"] == 300
+              prior = int(event.get("cursor") or 0)
+              checks = []
+              for name in event["check_ids"]:
+                  failed = prior == 0 and name == "batch"
+                  checks.append(dict(id=name, status="WARNING" if failed else "OK",
+                      observed_at=event["scheduled_at"], value=prior,
+                      message="Synthetic delay" if failed else "Synthetic check passed"))
+              return dict(schema_version=1, complete=True, checks=checks, cursor=str(prior+1))
+  Version:
+    Type: AWS::Lambda::Version
+    Properties:
+      FunctionName: !Ref Callback
+  Alias:
+    Type: AWS::Lambda::Alias
+    Properties:
+      Name: acceptance
+      FunctionName: !Ref Callback
+      FunctionVersion: !GetAtt Version.Version
+Outputs:
+  AliasArn:
+    Value: !Ref Alias
+  BacklogUrl:
+    Value: !Ref Backlog
+  CaptureUrl:
+    Value: !Ref Capture

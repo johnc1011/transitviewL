@@ -1,0 +1,346 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  ArtifactBucket:
+    Type: String
+    Description: S3 bucket holding packaged Lambda deployment archives
+  CollectorCodeKey:
+    Type: String
+    Description: S3 object key for the Collector Lambda zip archive
+  RefreshCodeKey:
+    Type: String
+    Description: S3 object key for the Refresh Lambda zip archive
+Resources:
+  CollectionDeadLetters:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 345600
+      SqsManagedSseEnabled: true
+  CollectionQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 3600
+      VisibilityTimeout: 720
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt CollectionDeadLetters.Arn
+        maxReceiveCount: 3
+  CollectionMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt CollectionQueue.Arn
+      FunctionName: !Ref Collector
+      Enabled: true
+      BatchSize: 1
+      MaximumBatchingWindowInSeconds: 0
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      ScalingConfig: { MaximumConcurrency: 2 }
+  RealtimeData:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Demand:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: id, AttributeType: S }]
+      KeySchema: [{ AttributeName: id, KeyType: HASH }]
+  CollectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: RealtimeCollector
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+                Resource: !GetAtt Demand.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${RealtimeData.Arn}/snapshot.json.gz'
+              - Effect: Allow
+                Action: [s3:ListBucket]
+                Resource: !GetAtt RealtimeData.Arn
+              - Effect: Allow
+                Action: [sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+                Resource: !GetAtt CollectionQueue.Arn
+  Collector:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt CollectorRole.Arn
+      Timeout: 120
+      MemorySize: 1769
+      RecursiveLoop: Allow
+      Environment:
+        Variables:
+          DEMAND_TABLE: !Ref Demand
+          REALTIME_BUCKET: !Ref RealtimeData
+          COLLECTION_QUEUE_URL: !Ref CollectionQueue
+          COLLECTION_QUEUE_ARN: !GetAtt CollectionQueue.Arn
+      Code:
+        S3Bucket: !Ref ArtifactBucket
+        S3Key: !Ref CollectorCodeKey
+  CollectorAsync:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref Collector
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+  CollectorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Collector}'
+      RetentionInDays: 7
+  CheckerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: CheckDemand
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem]
+                Resource: !GetAtt Demand.Arn
+              - Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource: !GetAtt Collector.Arn
+  CollectorChecker:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt CheckerRole.Arn
+      Timeout: 30
+      MemorySize: 128
+      Environment:
+        Variables:
+          DEMAND_TABLE: !Ref Demand
+          COLLECTOR_FUNCTION: !Ref Collector
+      Code:
+        ZipFile: |
+          import os
+          import time
+          import boto3
+
+          dynamodb = boto3.client('dynamodb')
+          invoker = None
+
+          def handler(event, context):
+              global invoker
+              item = dynamodb.get_item(TableName=os.environ['DEMAND_TABLE'],
+                  Key={'id': {'S': 'realtime'}}, ConsistentRead=True).get('Item', {})
+              if int(item.get('lastActive', {}).get('N', '0')) <= int(time.time()) - 300:
+                  return {'status': 'idle'}
+              if invoker is None:
+                  invoker = boto3.client('lambda')
+              invoker.invoke(FunctionName=os.environ['COLLECTOR_FUNCTION'],
+                  InvocationType='Event', Payload=b'{}')
+              return {'status': 'invoked'}
+  CheckerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${CollectorChecker}'
+      RetentionInDays: 7
+  CollectorSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      ScheduleExpression: 'rate(1 minute)'
+      Target:
+        Arn: !GetAtt CollectorChecker.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 0, MaximumEventAgeInSeconds: 60 }
+  CollectorFeedErrors:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref CollectorLogs
+      FilterPattern: '{ $.event = "feed_error" || $.event = "feed_stale" || $.event = "worker_error" || $.event = "job_error" }'
+      MetricTransformations:
+        - MetricNamespace: Transitview
+          MetricName: RealtimeFeedProblems
+          MetricValue: '1'
+  TransitData:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireNoncurrentVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 14
+          - Id: CleanupDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Sessions:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: sessionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: sessionId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: Sessions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem]
+                Resource: !GetAtt Sessions.Arn
+              - Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub '${TransitData.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub '${RealtimeData.Arn}/snapshot.json.gz'
+              - Effect: Allow
+                Action: [s3:ListBucket]
+                Resource: !GetAtt RealtimeData.Arn
+              - Effect: Allow
+                Action: [dynamodb:UpdateItem]
+                Resource: !GetAtt Demand.Arn
+              - Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource: !GetAtt Collector.Arn
+  RefreshRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: TransitData
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObjectVersion]
+                Resource: !Sub '${TransitData.Arn}/*'
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:ListBucketVersions]
+                Resource: !GetAtt TransitData.Arn
+  Refresh:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: static_data.refresh.handler
+      Role: !GetAtt RefreshRole.Arn
+      Timeout: 900
+      MemorySize: 2048
+      EphemeralStorage: { Size: 4096 }
+      ReservedConcurrentExecutions: 1
+      Environment:
+        Variables: { DATA_BUCKET: !Ref TransitData }
+      Code:
+        S3Bucket: !Ref ArtifactBucket
+        S3Key: !Ref RefreshCodeKey
+  RefreshLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${Refresh}'
+      RetentionInDays: 7
+  RefreshAsync:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref Refresh
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 300
+  RefreshRoutesProblems:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref RefreshLogs
+      FilterPattern: '{ $.event = "routes_error" || ($.event = "routes_published" && $.status = "skipped") }'
+      MetricTransformations:
+        - MetricNamespace: TransitView/Production
+          MetricName: RoutesProblems
+          MetricValue: '1'
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeRefresh
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource: [!GetAtt Refresh.Arn, !GetAtt CollectorChecker.Arn]
+  DailyRefresh:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      FlexibleTimeWindow: { Mode: 'OFF' }
+      ScheduleExpression: 'cron(0 3 * * ? *)'
+      ScheduleExpressionTimezone: Australia/Brisbane
+      Target:
+        Arn: !GetAtt Refresh.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy: { MaximumRetryAttempts: 0 }
+
+Outputs:
+  TableName: { Value: !Ref Sessions }
+  RoleArn: { Value: !GetAtt Role.Arn }
+  DataBucket: { Value: !Ref TransitData }
+  RefreshFunction: { Value: !Ref Refresh }
+  DemandTable: { Value: !Ref Demand }
+  RealtimeBucket: { Value: !Ref RealtimeData }
+  CollectorFunction: { Value: !Ref Collector }
+  CollectionQueueUrl: { Value: !Ref CollectionQueue }
+  CollectionMappingId: { Value: !Ref CollectionMapping }

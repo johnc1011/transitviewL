@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {forecastHealth,coverage} from '../backend-build/forecast-health.js';
+test('network matching handles small samples, stale feeds, mismatch, cache and recovery',()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE trips(trip_id TEXT PRIMARY KEY)');
+ const ids=(n,p='')=>new Map(Array.from({length:n},(_,i)=>[p+i,{}]));
+ const good=ids(1000), bad=ids(100,'old');
+ for(const k of good.keys())db.prepare('INSERT INTO trips VALUES (?)').run(k);
+ assert.deepEqual(coverage(db,good.keys()),{total:1000,matched:1000});
+ assert.equal(forecastHealth(db,0,ids(5),ids(49,'X'),true,true),'unknown');
+ assert.equal(forecastHealth(db,30,good,bad,true,true),'mismatch');
+ assert.equal(forecastHealth(db,31,good,good,true,true),'mismatch');
+ assert.equal(forecastHealth(db,32,good,good,true,false),'unavailable');
+ assert.equal(forecastHealth(db,60,good,good,true,true),'healthy');
+ assert.equal(forecastHealth(db,90,bad,good,true,true),'mismatch');
+ assert.equal(forecastHealth(db,91,bad,good,false,true),'healthy');
+ db.close();
+});

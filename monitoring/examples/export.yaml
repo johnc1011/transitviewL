@@ -1,0 +1,31 @@
+schema_version: 1
+app_id: export
+environment: demo
+destination: operations
+checks:
+  - id: errors
+    type: lambda_metric
+    target: exports
+    metric: Errors
+    critical_gte: 1
+    missing: idle
+  - id: queue
+    type: sqs_depth
+    target: backlog
+    critical_gte: 1
+  - id: web
+    type: https
+    target: website
+    fields: {status: ok}
+  - id: file
+    type: s3_object
+    target: output
+    measure: age_hours
+    critical_gte: 26
+    interval_minutes: 60
+  - id: throughput
+    type: metric
+    target: orders
+    critical_lte: 0
+    window_minutes: 10
+    missing: unknown

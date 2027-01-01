@@ -1,0 +1,64 @@
+schema_version: 1
+destinations:
+  operations: stack
+profiles:
+  - app_id: monitor
+    destination: operations
+    environment: aws
+    file: monitor.yaml
+    targets:
+      - checker
+  - app_id: transitview
+    destination: operations
+    environment: production
+    file: transitview.yaml
+    targets:
+      - tv_checker
+      - tv_collector
+      - tv_refresh
+      - tv_dlq
+      - tv_feed_problems
+      - tv_size
+      - tv_rolling_manifest
+      - tv_routes_problems
+      - tv_forecast_mismatch
+targets:
+  checker:
+    type: lambda_metric
+    function: StandaloneHealth-checker
+  tv_checker:
+    type: lambda_metric
+    function: REPLACE_WITH_COLLECTOR_CHECKER_FUNCTION_NAME
+  tv_collector:
+    type: lambda_metric
+    function: REPLACE_WITH_COLLECTOR_FUNCTION_NAME
+  tv_refresh:
+    type: lambda_metric
+    function: REPLACE_WITH_REFRESH_FUNCTION_NAME
+  tv_dlq:
+    type: sqs_depth
+    url: https://sqs.ap-northeast-1.amazonaws.com/111122223333/REPLACE_WITH_DLQ_NAME
+  tv_feed_problems:
+    type: metric
+    namespace: Transitview
+    metric: RealtimeFeedProblems
+    dimensions: {}
+  tv_size:
+    type: metric
+    namespace: TransitView/Production
+    metric: SizeMiB
+    dimensions: {}
+  tv_rolling_manifest:
+    type: s3_object
+    bucket: REPLACE_WITH_TRANSIT_DATA_BUCKET
+    key: rolling/current.json
+  tv_routes_problems:
+    type: metric
+    namespace: TransitView/Production
+    metric: RoutesProblems
+    dimensions: {}
+  tv_forecast_mismatch:
+    type: metric
+    namespace: TransitView/Production
+    metric: ForecastMismatch
+    dimensions: {}

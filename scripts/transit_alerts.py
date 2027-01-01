@@ -1,0 +1,33 @@
+"""Provision CloudWatch log metric filters consumed by StandaloneHealth."""
+import argparse
+import boto3
+
+NS = 'TransitView/Production'
+
+
+def filters(logs, refresh, function_name='transitview'):
+    web_log_group = f'/aws/lambda/web/{function_name}'
+    for group, name, pattern, metric, value in [
+        ('/aws/lambda/' + refresh, 'Size', '{ $.event = "timetable_size" }', 'SizeMiB', '$.size'),
+        (web_log_group, 'Mismatch', '"TransitForecastMismatch"', 'ForecastMismatch', '1'),
+        (web_log_group, 'Matched', '"TransitForecastMatched"', 'ForecastMismatch', '0'),
+    ]:
+        logs.put_metric_filter(
+            logGroupName=group,
+            filterName='TransitView' + name,
+            filterPattern=pattern,
+            metricTransformations=[
+                dict(metricNamespace=NS, metricName=metric, metricValue=value)
+            ],
+        )
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('refresh', help='Physical name of the Refresh Lambda function')
+    parser.add_argument('--function-name', default='transitview', help='Lambda Web Function name')
+    parser.add_argument('--region', default=None, help='AWS region')
+    parser.add_argument('--profile', default=None, help='Optional AWS CLI profile')
+    args = parser.parse_args()
+    session = boto3.Session(profile_name=args.profile, region_name=args.region)
+    filters(session.client('logs'), args.refresh, args.function_name)

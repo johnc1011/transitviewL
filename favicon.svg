@@ -1,0 +1,16 @@
+<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <!-- Main Pin Shape -->
+    <path d="M50 95 C50 95 15 60 15 35 A35 35 0 1 1 85 35 C85 60 50 95 50 95 Z" fill="#1e293b"/>
+    <!-- Colored Segments -->
+    <path d="M15 35 A35 35 0 0 1 50 0 L 50 12 A 23 23 0 0 0 27 35 Z" fill="#10b981"/>
+    <path d="M50 0 A35 35 0 0 1 75 9 L 68 18 A 23 23 0 0 0 50 12 Z" fill="#06b6d4"/>
+    <path d="M75 9 A35 35 0 0 1 85 35 L 73 35 A 23 23 0 0 0 68 18 Z" fill="#f59e0b"/>
+    <path d="M85 35 C85 55 50 95 50 95 L 50 78 C 50 78 73 50 73 35 Z" fill="#3b82f6"/>
+    <path d="M15 35 C15 55 50 95 50 95 L 50 78 C 50 78 27 50 27 35 Z" fill="#ef4444"/>
+    <!-- Inner White Bus Icon -->
+    <g fill="white">
+        <path d="M36 28 h28 v16 h-28 z m4 4 v6 h20 v-6 z" />
+        <rect x="39" y="47" width="5" height="3" rx="1" />
+        <rect x="56" y="47" width="5" height="3" rx="1" />
+    </g>
+</svg>
