@@ -23,7 +23,10 @@ const CSS_FILES = [
 ];
 
 function stripSourceMap(code) {
-  return code.replace(/\/\/# sourceMappingURL=[^\r\n]*/g, '').replace(/\/\*# sourceMappingURL=[^*]*\*\//g, '');
+  return code
+    .replace(/\r\n/g, '\n')
+    .replace(/\/\/# sourceMappingURL=[^\r\n]*/g, '')
+    .replace(/\/\*# sourceMappingURL=[^*]*\*\//g, '');
 }
 
 const appConfig = JSON.parse(readFileSync(join(root, 'transitview.config.json'), 'utf8'));
@@ -35,7 +38,7 @@ const browserConfig = {
 const configBootstrap = `/* transitview.config.json */\nglobalThis.TRANSIT_CONFIG = Object.assign(${JSON.stringify(browserConfig)}, globalThis.TRANSIT_CONFIG || {});\n`;
 
 const leafletJs = stripSourceMap(readFileSync(join(root, 'leaflet.js'), 'utf8'));
-const appSource = configBootstrap + '\n;\n' + APP_SCRIPTS.map(file => `/* ${file} */\n` + readFileSync(join(root, file), 'utf8')).join('\n;\n');
+const appSource = configBootstrap + '\n;\n' + APP_SCRIPTS.map(file => `/* ${file} */\n` + stripSourceMap(readFileSync(join(root, file), 'utf8'))).join('\n;\n');
 const wrappedApp = `(function(){\n${appSource}\n}).call(window);\n`;
 
 const transformedJs = await esbuild.transform(wrappedApp, {
@@ -44,7 +47,7 @@ const transformedJs = await esbuild.transform(wrappedApp, {
   target: 'es2022',
 });
 
-const bundleJs = leafletJs.trimEnd() + '\n;' + transformedJs.code;
+const bundleJs = (leafletJs.trimEnd() + '\n;' + transformedJs.code).replace(/\r\n/g, '\n');
 writeFileSync(join(root, 'transitview.min.js'), bundleJs, 'utf8');
 
 const rawCss = CSS_FILES.map(file => stripSourceMap(readFileSync(join(root, file), 'utf8'))).join('\n');
@@ -52,10 +55,11 @@ const transformedCss = await esbuild.transform(rawCss, {
   loader: 'css',
   minify: true,
 });
-writeFileSync(join(root, 'transitview.min.css'), transformedCss.code, 'utf8');
+const bundleCss = transformedCss.code.replace(/\r\n/g, '\n');
+writeFileSync(join(root, 'transitview.min.css'), bundleCss, 'utf8');
 
 const jsHash = createHash('sha256').update(bundleJs).digest('hex').slice(0, 10);
-const cssHash = createHash('sha256').update(transformedCss.code).digest('hex').slice(0, 10);
+const cssHash = createHash('sha256').update(bundleCss).digest('hex').slice(0, 10);
 
 const indexPath = join(root, 'index.html');
 let html = readFileSync(indexPath, 'utf8');
