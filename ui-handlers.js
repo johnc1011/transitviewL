@@ -834,3 +834,34 @@ if (bottomPanel) {
 
     new MutationObserver(syncPanelControl).observe(bottomPanel, { attributes: true, attributeFilter: ['class'] });
 }
+
+// --- Optional Site Contact Config (loaded from git-ignored site-config.json) ---
+let siteConfigPromise = null;
+
+function applySiteConfig(config, doc = typeof document !== 'undefined' ? document : null) {
+    if (!doc) return false;
+    const container = doc.getElementById('about-contact');
+    const link = doc.getElementById('about-contact-link');
+    if (!container || !link) return false;
+    const email = typeof config?.contactEmail === 'string' ? config.contactEmail.trim() : '';
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        container.hidden = true;
+        link.removeAttribute('href');
+        link.textContent = '';
+        return false;
+    }
+    link.href = `mailto:${email}`;
+    link.textContent = email;
+    container.hidden = false;
+    return true;
+}
+
+function loadSiteConfig() {
+    if (siteConfigPromise) return siteConfigPromise;
+    const base = typeof BASE_PATH === 'string' ? BASE_PATH : '';
+    siteConfigPromise = fetch(`${base}/site-config.json`, { cache: 'no-cache' })
+        .then(res => (res.ok ? res.json() : null))
+        .then(cfg => applySiteConfig(cfg))
+        .catch(() => applySiteConfig(null));
+    return siteConfigPromise;
+}

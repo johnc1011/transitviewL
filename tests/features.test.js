@@ -117,3 +117,32 @@ test('drawer toggle updates ARIA, collapses both accordion panels, and closes on
  assert.equal(els['saved-lists-panel'].hidden, true);
  assert.equal(els['saved-lists-btn'].classList.contains('active'), false);
 });
+
+test('About contact link is loaded from site-config.json and not hardcoded in index.html', () => {
+ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+ assert.doesNotMatch(html, /mailto:/i);
+ assert.match(html, /id="about-contact"[^>]*hidden/);
+ assert.match(html, /id="about-contact-link"/);
+
+ const ui = readFileSync(new URL('../ui-handlers.js', import.meta.url), 'utf8');
+ const siteConfigBlock = ui.slice(ui.indexOf('let siteConfigPromise = null;'));
+ const ctx = vm.createContext({ BASE_PATH: '/btv' });
+ vm.runInContext(siteConfigBlock, ctx);
+
+ const container = { hidden: true };
+ const link = { href: '', textContent: '', removeAttribute(k) { if (k === 'href') this.href = ''; } };
+ const doc = { getElementById: id => ({ 'about-contact': container, 'about-contact-link': link }[id] || null) };
+
+ assert.equal(ctx.applySiteConfig({ contactEmail: 'hello@example.com' }, doc), true);
+ assert.equal(container.hidden, false);
+ assert.equal(link.href, 'mailto:hello@example.com');
+ assert.equal(link.textContent, 'hello@example.com');
+
+ assert.equal(ctx.applySiteConfig({ contactEmail: 'not-an-email' }, doc), false);
+ assert.equal(container.hidden, true);
+ assert.equal(link.href, '');
+ assert.equal(link.textContent, '');
+
+ assert.equal(ctx.applySiteConfig(null, doc), false);
+ assert.equal(container.hidden, true);
+});

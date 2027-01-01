@@ -8,6 +8,7 @@ __pycache__/
 .env.*
 !.env.example
 deploy.local.psd1
+site-config.json
 transit_routes/
 *.zip
 *.sqlite

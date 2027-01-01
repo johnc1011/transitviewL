@@ -25,5 +25,5 @@ python -m unittest discover -s monitoring/tests -v
 
 - **Run the build and all test suites** before opening a PR (CI runs the same checks automatically on every push and pull request).
 - **Rebuild frontend bundles** with `npm run build` if you change any root `.js`, `.css`, or `index.html` files.
-- **Keep secrets and personal settings out of Git:** Never commit AWS credentials, account IDs, `.env.secrets.local`, `deploy.local.psd1`, `monitoring/local/`, or personal home/stop coordinates in tests.
+- **Keep secrets and personal settings out of Git:** Never commit AWS credentials, account IDs, `.env.secrets.local`, `deploy.local.psd1`, `site-config.json`, `monitoring/local/`, or personal home/stop coordinates in tests.
 - **Keep changes focused and simple:** Match the existing minimal-dependency, low-cost serverless design.

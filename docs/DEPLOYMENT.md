@@ -14,7 +14,7 @@ TransitView has two halves — and you don't have to set up everything at once:
 
 - **Typical cost:** Under light personal or small-group use, AWS typically costs **pennies to a few dollars per month**, and Cloudflare Pages is **\$0** on its free tier.
 - **Built-in cost guardrails:** Live vehicle collection stops automatically 5 minutes after you close the app, AWS logs auto-delete after 7 days, scaling is capped (`max 4 environments`), and everything lives inside one cleanly removable AWS stack (see [Teardown](#teardown-delete-everything-cleanly)).
-- **Security rule:** Never commit AWS credentials, `deploy.local.psd1`, `.env.secrets.local`, or `monitoring/local/` to Git. All of these are already listed in `.gitignore`.
+- **Security rule:** Never commit AWS credentials, `deploy.local.psd1`, `.env.secrets.local`, `site-config.json`, or `monitoring/local/` to Git. All of these are already listed in `.gitignore`.
 
 <details>
 <summary><strong>Quick AWS Glossary (if you're new to AWS)</strong></summary>
@@ -190,6 +190,8 @@ TransitView's web app is just **four static files**:
 - `favicon.svg`
 - `transitview.min.js`
 - `transitview.min.css`
+
+*(Optional: copy [site-config.example.json](../site-config.example.json) to git-ignored `site-config.json`, set your `contactEmail`, and upload it alongside those files if you want a contact link displayed in the **About** dialog.)*
 
 **If hosting at the site root (`https://your-site.pages.dev/`):**
 - Copy the 4 static files above into your Cloudflare Pages output folder.

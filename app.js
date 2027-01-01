@@ -1957,6 +1957,7 @@ safeAddListener('recenter-btn', 'click', (e) => {
 safeAddListener('about-btn', 'click', () => {
     const modal = document.getElementById('about-modal');
     if (modal) {
+        if (typeof loadSiteConfig === 'function') loadSiteConfig();
         modal.classList.add('visible');
         if (typeof toggleDrawer === 'function') {
             const drawer = document.getElementById('side-drawer');
