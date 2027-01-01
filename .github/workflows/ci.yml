@@ -7,12 +7,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   test:
-    name: Build & Offline Test Suite
+    name: Build, Lint & Offline Test Suite
     runs-on: ubuntu-latest
 
     steps:
@@ -35,6 +39,9 @@ jobs:
           npm ci
           npm run build
 
+      - name: Verify committed frontend bundles are up to date
+        run: git diff --exit-code transitview.min.js transitview.min.css index.html
+
       - name: Run JavaScript tests
         run: npm test
 
@@ -44,8 +51,15 @@ jobs:
       - name: Run Python tests
         run: python -m pytest -q
 
+      - name: Install monitoring, CloudFormation, and Python lint dependencies
+        run: python -m pip install -r monitoring/requirements-dev.txt
+
+      - name: Lint CloudFormation template
+        run: cfn-lint infrastructure.yaml
+
+      - name: Lint Python with Ruff
+        run: python -m ruff check --select E9,F63,F7,F82 realtime static_data scripts monitoring tests
+
       - name: Run StandaloneHealth monitoring tests
         working-directory: monitoring
-        run: |
-          python -m pip install -r requirements-dev.txt
-          python -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -v

@@ -75,6 +75,9 @@ test('edge middleware supplies required security headers', async () => {
     next: async () => new Response('ok'),
   });
   assert.match(response.headers.get('permissions-policy'), /geolocation=\(self\)/);
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('x-frame-options'), 'DENY');
   const csp = response.headers.get('content-security-policy');
   assert.match(csp, /tile\.openstreetmap\.org/);
   assert.match(csp, /script-src 'self';/);
@@ -161,6 +164,9 @@ test('optional first-time password gate blocks unauthenticated users and unlocks
   const gateHtml = await gateResp.text();
   assert.match(gateHtml, /name="password"/);
   assert.match(gateResp.headers.get('content-security-policy'), /form-action 'self'/);
+  assert.equal(gateResp.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(gateResp.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(gateResp.headers.get('x-frame-options'), 'DENY');
   assert.equal(fetchSpy.mock.callCount(), 0);
 
   // 2. API requests without cookie are rejected with 401 without calling AWS

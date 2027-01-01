@@ -49,3 +49,11 @@ def test_static_data_constants_reflect_config():
     assert osm_stops.OVERPASS_ENDPOINTS == tuple(cfg['feeds']['osm']['overpassEndpoints'])
     assert osm_stops.CACHE_MAX_AGE_DAYS == cfg['feeds']['osm']['cacheMaxAgeDays']
     assert osm_stops.MAX_OVERRIDE_DISTANCE_M == float(cfg['feeds']['osm']['maxOverrideDistanceMeters'])
+
+
+def test_monitoring_registry_generator_reads_canonical_config():
+    from monitoring.generate_transitview_registry import _load_app_config
+    cfg = _load_app_config()
+    assert cfg == REALTIME_CONFIG
+    assert cfg['storage']['rollingPointerKey'] == 'rolling/current.json'
+    assert cfg['deployment']['metricNamespace'] == 'TransitView/Production'

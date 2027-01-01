@@ -1999,6 +1999,19 @@ safeAddListener('about-modal', 'click', (e) => {
     }
 });
 
+if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        for (const id of ['about-modal', 'reset-confirm-modal']) {
+            const modal = document.getElementById(id);
+            if (modal && modal.classList.contains('visible')) {
+                modal.classList.remove('visible');
+                return;
+            }
+        }
+    });
+}
+
 const completeResetBtn = document.getElementById('complete-reset-btn');
 
 if (completeResetBtn) {

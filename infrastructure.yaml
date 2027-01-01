@@ -82,6 +82,23 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+  RealtimeDataPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref RealtimeData
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt RealtimeData.Arn
+              - !Sub '${RealtimeData.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
   Demand:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -245,6 +262,23 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+  TransitDataPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref TransitData
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt TransitData.Arn
+              - !Sub '${TransitData.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
   Sessions:
     Type: AWS::DynamoDB::Table
     Properties:

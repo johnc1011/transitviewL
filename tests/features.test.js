@@ -173,3 +173,15 @@ test('stageStaticAssets copies core static files and includes optional site-conf
   rmSync(dest2, { recursive: true, force: true });
  }
 });
+
+test('index.html defines lang attribute, dialog ARIA metadata, and explicit button types', () => {
+ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+ assert.match(html, /<html\s+lang="en">/);
+ assert.match(html, /id="about-modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="about-modal-title"/);
+ assert.match(html, /id="reset-confirm-modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="reset-confirm-title"/);
+ const buttons = html.match(/<button\b[^>]*>/g) || [];
+ assert.ok(buttons.length > 0);
+ for (const btn of buttons) {
+  assert.match(btn, /\btype="button"/, `Missing type="button" on ${btn}`);
+ }
+});

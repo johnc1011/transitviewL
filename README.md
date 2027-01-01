@@ -104,7 +104,7 @@ flowchart LR
     end
 
     subgraph Storage["Serverless Storage (No Always-On Database)"]
-        S3Static[("S3: SQLite Timetables<br/>36h rolling + Route Shapes")]
+        S3Static[("S3: SQLite Timetables<br/>42h rolling + Route Shapes")]
         S3Live[("S3: Live Snapshot<br/>snapshot.json.gz")]
         DDB[("DynamoDB<br/>Sessions (auto-expiring) & Demand")]
     end
@@ -136,7 +136,7 @@ flowchart LR
 TransitView replaces an always-on server and database with four layers:
 
 1. **External & User Inputs:** Nightly TransLink timetables (GTFS), live TransLink vehicle GPS and delay updates (GTFS-RT), OpenStreetMap (map tiles in your browser + weekly stop-pin alignment), and your device GPS and tapped stops.
-2. **Serverless Data Pipelines:** A **Daily Refresh** function compiles the timetable and OpenStreetMap stop locations into a compact SQLite file (covering a rolling 36-hour window for fast loading) plus per-route map shapes. A **Live Collector** function (scheduled via an AWS queue, SQS) fetches live vehicle updates every ~20 seconds **only while someone is actively using the app**.
+2. **Serverless Data Pipelines:** A **Daily Refresh** function compiles the timetable and OpenStreetMap stop locations into a compact SQLite file (covering a rolling 42-hour window for fast loading) plus per-route map shapes. A **Live Collector** function (scheduled via an AWS queue, SQS) fetches live vehicle updates every ~20 seconds **only while someone is actively using the app**.
 3. **Serverless Storage (No Always-On Database):** Timetables, route shapes, and the latest live vehicle snapshot (`snapshot.json.gz`) are stored as plain files in **AWS S3** (cloud file storage). Anonymous active sessions (auto-expiring after inactivity) and a single "someone is watching" timestamp live in **AWS DynamoDB** (lightweight cloud database). Your saved stop lists, preferences, and map position stay directly in your browser.
 4. **Serving & User Experience:** An **AWS Lambda Web Function** reads the cached files and database to calculate arrivals. In front of it sits a lightweight **Static Host & Edge Proxy** (for example, free-tier Cloudflare Pages) that serves the web files, adds a shared secret so strangers cannot call AWS directly, wakes the live collector when you open the page, and supports an optional first-time access password.
 
@@ -156,7 +156,7 @@ For TransitView, this made moving off a traditional server much simpler than usi
 
 - **Write a normal web server — no special AWS rewiring:** [backend/index.ts](backend/index.ts) is just a plain Node.js web server. The exact same code runs on your own computer (`127.0.0.1:5001`) and in AWS (listening on `AWS_LAMBDA_HTTP_ENDPOINT`), without extra adapter libraries or request-translation glue.
 - **Built-in HTTPS web address — fewer AWS services to manage:** Classic Lambda typically requires configuring and paying for an extra service like API Gateway or a Load Balancer to expose HTTP endpoints. Lambda Web Functions give you a managed HTTPS URL out of the box, with simple built-in safety caps (`--max-environments 4 --rate-limit 100`) so unexpected traffic spikes cannot run up a bill.
-- **One running copy can serve several visitors at once:** With classic Lambda, if several people open the app at the same time, AWS spins up a separate copy for each request — forcing each copy to re-download the timetable file. A Lambda Web Function handles multiple visitors in one running copy, so everyone shares the already-loaded 36-hour SQLite timetable, the 5-second live vehicle snapshot cache, and cached route shapes in memory.
+- **One running copy can serve several visitors at once:** With classic Lambda, if several people open the app at the same time, AWS spins up a separate copy for each request — forcing each copy to re-download the timetable file. A Lambda Web Function handles multiple visitors in one running copy, so everyone shares the already-loaded 42-hour SQLite timetable, the 5-second live vehicle snapshot cache, and cached route shapes in memory.
 - **Pay only while actively working, and deploy in one command:** You are billed for active compute rather than idle waiting while fetching files or database records, and publishing an update is a single `aws lambda-web deploy` command.
 
 ---
@@ -169,7 +169,7 @@ Many teams still assume serverless cannot replace a data-heavy web app without a
 - **Frequent live polling doesn't require a 24/7 container:** A demand-driven SQS-chained Lambda collector fetches external feeds every 20 seconds only while users are active and shuts down automatically 5 minutes after the last request, using atomic DynamoDB locking and conditional S3 writes to avoid duplicate work.
 - **Edge pre-warming hides cold starts without slowing page load:** When a visitor opens the app, the edge proxy sends an asynchronous background `POST /startup` wake (`waitUntil`) before the page finishes rendering — warming the Lambda Web Function and live collector while the browser is still drawing the map.
 - **Cost ceilings belong in infrastructure, not just billing alerts:** Hard scaling and rate limits (`--max-environments 4 --rate-limit 100`), fail-closed origin auth (`BTV_ORIGIN_SECRET_SHA256`), optional edge password gating, client inactivity auto-pause, 7-day log retention, and automated S3/package cleanup bound operating costs by design.
-- **AI-assisted apps can still meet operational standards:** Despite starting as a Vibe Coding experiment, the stack is defined in Infrastructure-as-Code ([infrastructure.yaml](infrastructure.yaml)), verified by 239 offline tests in GitHub Actions CI, protected by strict CSP and origin auth, and paired with decoupled health alerting ([monitoring/](monitoring/README.md)).
+- **AI-assisted apps can still meet operational standards:** Despite starting as a Vibe Coding experiment, the stack is defined in Infrastructure-as-Code ([infrastructure.yaml](infrastructure.yaml)), verified by 250 offline tests and template/lint checks in GitHub Actions CI, protected by strict CSP and origin auth, and paired with decoupled health alerting ([monitoring/](monitoring/README.md)).
 
 ---
 
@@ -178,7 +178,7 @@ Many teams still assume serverless cannot replace a data-heavy web app without a
 A primary goal of moving from a traditional server to AWS Lambda was avoiding the fixed monthly cost of always-on servers and cloud databases. Under light personal or small-group usage, the AWS footprint typically costs **pennies to a few dollars per month** (plus \$0 on Cloudflare Pages' free tier), compared to tens of dollars per month for an always-on server and database:
 
 - **Scale-to-zero live collection:** Instead of fetching live vehicle data 24/7, the collector records a last-active timestamp in DynamoDB and stops automatically 5 minutes after the last user leaves. A tiny background checker runs once a minute and exits immediately when nobody is active.
-- **SQLite files in S3 instead of an always-on database:** Because timetables change at most once a day, compiling them into a compact **36-hour rolling SQLite file** stored in S3 — and cached in memory on the Lambda function — avoids always-on database charges completely while keeping startup fast. (During the late-night 23:00–03:00 Brisbane changeover window, the backend automatically falls back to the full timetable.)
+- **SQLite files in S3 instead of an always-on database:** Because timetables change at most once a day, compiling them into a compact **42-hour rolling SQLite file** stored in S3 — and cached in memory on the Lambda function — avoids always-on database charges completely while keeping startup fast. (The 42-hour slice covers the full 24-hour refresh cycle plus the 16-hour arrival lookahead; if a daily refresh is ever missed, the backend automatically falls back to the full timetable.)
 - **Pay-per-use DynamoDB with auto-expiry:** Both the session table (auto-expiring after inactivity) and the single-row demand table use pay-per-request billing — \$0 while idle.
 - **Caching & "only fetch if changed" requests:**
   - The collector checks whether TransLink's feed actually changed (via HTTP `ETag`) before downloading or rewriting S3.
@@ -198,7 +198,7 @@ A primary goal of moving from a traditional server to AWS Lambda was avoiding th
 | `index.html`, `app.js`, `*.js`, `styles.css` | Web UI source (bundled into `transitview.min.{js,css}` via `npm run build`) |
 | `backend/` | Node.js 24 web API that runs inside the AWS Lambda Web Function |
 | `realtime/` | Python demand-driven live vehicle collector (runs only while users are active) |
-| `static_data/` | Python nightly timetable builder, 36-hour rolling SQLite slicer, OpenStreetMap stop alignment, & route shapes |
+| `static_data/` | Python nightly timetable builder, 42-hour rolling SQLite slicer, OpenStreetMap stop alignment, & route shapes |
 | `infrastructure.yaml` | AWS CloudFormation template that creates all cloud storage, queues, schedules, permissions, and functions |
 | `deploy.ps1` | Automated build, test, first-time setup (`-Bootstrap`), and update script |
 | `examples/cloudflare-pages/` | Ready-to-use Cloudflare Pages proxy with security headers, wake hook, & optional first-time password gate |

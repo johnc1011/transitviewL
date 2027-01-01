@@ -34,7 +34,7 @@ Editing [`transitview.config.json`](../transitview.config.json) automatically up
 | `name` | `"Brisbane"` | City display name used in region notices. |
 | `regionLabel` | `"the Brisbane region"` | Phrase used in the out-of-region banner (`"<name> Transit Tracker is intended for <regionLabel>."`). |
 | `timezone` | `"Australia/Brisbane"` | IANA timezone for nightly GTFS refresh schedule, rolling timetable start, and feed freshness checks. |
-| `utcOffsetSeconds` | `36000` | Local standard UTC offset in seconds (`+10h` = `36000`) used for fast service-day and arrival countdown arithmetic in backend/frontend. |
+| `utcOffsetSeconds` | `36000` | Fixed local standard UTC offset in seconds (`+10h` = `36000`) used for fast service-day and arrival countdown arithmetic in backend/frontend. **Note:** Exact for Brisbane (no Daylight Saving Time); cities observing DST require IANA timezone conversion in `backend/arrivals.ts`, `backend/static-data.ts`, `backend/vehicle-filter.ts`, and `ui-handlers.js`. |
 | `center.lat` / `center.lon` | `-27.4698` / `153.0251` | Default initial map center when no saved GPS location exists and reference point for region distance checks. |
 | `maxRegionDistanceKm` | `150` | Distance from `city.center` beyond which the out-of-region warning banner is shown. |
 
@@ -151,7 +151,7 @@ You can override select values at runtime without editing `transitview.config.js
 ## Common Customization Workflows
 
 ### Adapting TransitView to Another City
-1. Edit the **`city`** and **`feeds`** sections of [`transitview.config.json`](../transitview.config.json) (city name, center lat/lon, timezone, UTC offset, GTFS zip URL, GTFS-RT URLs).
+1. Edit the **`city`** and **`feeds`** sections of [`transitview.config.json`](../transitview.config.json) (city name, center lat/lon, timezone, UTC offset, GTFS zip URL, GTFS-RT URLs). *(If your city observes Daylight Saving Time, also replace the fixed `utcOffsetSeconds` math in `backend/arrivals.ts`, `backend/static-data.ts`, `backend/vehicle-filter.ts`, and `ui-handlers.js` with IANA timezone formatting.)*
 2. *(Optional)* Update `extract_stop_id` in [`static_data/osm_stops.py`](../static_data/osm_stops.py) if your city's OpenStreetMap stop `ref` tags use a format other than 6-digit zero-padded codes.
 3. Run `npm run build`, verify tests (`npm test && python -m pytest -q`), and deploy with `.\deploy.ps1`.
 
