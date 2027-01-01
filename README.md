@@ -1,9 +1,9 @@
 # TransitView
 
-A live Brisbane (South East Queensland / TransLink) transit tracker for buses, trains, and ferries, built to run serverlessly on AWS Lambda at minimal operating cost.
+A live Brisbane (South East Queensland / TransLink) transit tracker for buses, trains, and ferries, built to run on AWS Lambda so it sleeps when nobody is using it and costs very little to run.
 
 - **License:** [MIT](LICENSE)
-- **Self-Hosting Guide:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) *(scripted AWS bootstrap + Frontier LLM deployment prompt)*
+- **Want to run your own copy?** See the **[Self-Hosting Guide](docs/DEPLOYMENT.md)** *(includes an easy AI-assisted setup option as well as a step-by-step script)*
 
 <table>
   <tr>
@@ -20,7 +20,7 @@ A live Brisbane (South East Queensland / TransLink) transit tracker for buses, t
   </tr>
 </table>
 
-> **Mobile & desktop:** TransitView is optimised for mobile use as well as desktop browsers (touch-friendly long-press stop selection, swipeable bottom **Arrivals** drawer, and compact mobile vehicle cards). Desktop screenshots are used for the rest of the guide below.
+> **Mobile & desktop:** TransitView is optimised for phones as well as desktop browsers (touch-friendly long-press stop selection, swipeable bottom **Arrivals** drawer, and compact mobile vehicle cards). Desktop screenshots are used for the rest of the guide below.
 
 ---
 
@@ -35,15 +35,15 @@ A live Brisbane (South East Queensland / TransLink) transit tracker for buses, t
 - **Switching between saved stop groups:** Save named sets of stops (*Home*, *Work*, *Brisbane CBD*, etc.) on your device and switch between them in one tap, with no account or login.
 - **Clear live GPS vs. timetable visibility:** Clearly distinguish live GPS-tracked arrivals from timetable estimates, filter out buses still sitting at the depot before starting their trip, and inspect live delay details when useful.
 
-### Background: LAMP to AWS Lambda Experiment
+### Background: From Always-On Server (LAMP) to AWS Lambda
 
-TransitView was originally written in **January 2026** as a Vibe Coding experiment on a traditional LAMP stack. In **late 2026**, it was converted to run serverlessly on **AWS Lambda** as an experiment in migrating a live, data-heavy LAMP application to Lambda while keeping ongoing operating costs minimal.
+TransitView was originally written in **January 2026** as a Vibe Coding experiment running on a traditional always-on web server and database (a LAMP stack). In **late 2026**, it was converted to run on **AWS Lambda** as an experiment in moving a live, data-heavy web app to serverless cloud hosting while keeping ongoing operating costs minimal.
 
 ---
 
 ## User Guide
 
-Anyone wanting to try TransitView can deploy their own copy using the [Self-Hosting Guide](docs/DEPLOYMENT.md).
+Anyone wanting to try TransitView can deploy their own copy in about 10 minutes using the **[Self-Hosting Guide](docs/DEPLOYMENT.md)**.
 
 ### 1. Selecting Stops & Viewing Arrivals
 
@@ -83,7 +83,7 @@ Open the **Menu** button in the top-right corner of the map to manage stops and 
 
 ## Technical Overview
 
-The rest of this README covers how TransitView is built, hosted, and kept inexpensive to run on AWS.
+*You don't need to read this section to use the app — it's here if you're curious how TransitView works under the hood or want to host your own copy.*
 
 ### High-Level Architecture
 
@@ -131,14 +131,14 @@ flowchart LR
     GPS --> UI
 ```
 
-TransitView replaces a traditional LAMP server and relational database with four layers:
+TransitView replaces an always-on server and relational database with four layers:
 
-1. **External & User Inputs:** Nightly TransLink GTFS schedules, live TransLink GTFS-RT feeds (`VehiclePositions` and `TripUpdates`), OpenStreetMap (map tiles in the browser + weekly stop-pin alignment via Overpass), and the user's device GPS and stop selections.
-2. **Serverless Ingestion Pipelines:** A **Daily Refresh Lambda** compiles GTFS + OSM into an indexed SQLite database, a compact 36-hour rolling gzipped SQLite timetable, and per-route GeoJSON shapes; a **Demand-Driven Live Collector Lambda** (chained via SQS and checked by a lightweight 1-minute Lambda) polls GTFS-RT every ~20 seconds **only while users are active**.
-3. **Serverless Storage (No RDS):** Static timetables and route GeoJSON live in **S3**; the latest live snapshot (`snapshot.json.gz`) lives in **S3**; anonymous user sessions (with TTL) and the active-demand flag live in **DynamoDB**; and saved stop lists, preferences, and map state live in **browser `localStorage`**.
-4. **Serving & User Experience:** A Node.js 24 **AWS Lambda Web Function** merges cached S3 SQLite + live snapshot + DynamoDB sessions behind a **Static Host & Edge Proxy** (`examples/cloudflare-pages/`) that serves static assets, injects origin auth headers, wakes the collector on page load, and supports an optional first-time access password.
+1. **External & User Inputs:** Nightly TransLink GTFS schedules (public timetable files), live TransLink GTFS-RT feeds (live vehicle GPS and delay updates), OpenStreetMap (map tiles in the browser + weekly stop-pin alignment), and the user's device GPS and stop selections.
+2. **Serverless Data Pipelines:** A **Daily Refresh Lambda** compiles the timetable and OpenStreetMap stop coordinates into an indexed SQLite database, a compact 36-hour rolling gzipped SQLite file, and per-route map shapes (GeoJSON). A **Demand-Driven Live Collector Lambda** (chained via an SQS queue and checked by a tiny 1-minute Lambda) fetches live vehicle updates every ~20 seconds **only while someone is actively using the app**.
+3. **Serverless Storage (No Always-On Database):** Static timetables and route shapes live in **S3** (cloud file storage); the latest live snapshot (`snapshot.json.gz`) lives in **S3**; anonymous user sessions (auto-expiring via TTL) and the active-demand flag live in **DynamoDB** (lightweight cloud database); and saved stop lists, preferences, and map state live in **browser `localStorage`**.
+4. **Serving & User Experience:** A Node.js 24 **AWS Lambda Web Function** merges cached S3 SQLite + live snapshot + DynamoDB sessions behind a **Static Host & Edge Proxy** (`examples/cloudflare-pages/`) that serves the web page files, attaches authentication headers, wakes the collector on page load, and supports an optional first-time access password.
 
-*(Optional operational monitoring — `StandaloneHealth` under [monitoring/](monitoring/README.md) — runs independently outside the core request path to watch Lambda errors, SQS dead letters, feed health, and timetable freshness via CloudWatch and SNS.)*
+*(Optional monitoring — `StandaloneHealth` under [monitoring/](monitoring/README.md) — runs independently outside the main app to watch for errors or stale data and send email alerts via AWS SNS.)*
 
 ---
 
@@ -146,29 +146,29 @@ TransitView replaces a traditional LAMP server and relational database with four
 
 TransitView's web API runs on **AWS Lambda Web Functions**, which AWS launched on **October 12, 2026**. Because the initial rollout covered five regions (`us-east-1`, `us-east-2`, `us-west-2`, `eu-west-1`, and `ap-northeast-1`) and was **not yet available in Australian regions (`ap-southeast-2` / `ap-southeast-4`)**, TransitView defaults to **Asia Pacific (Tokyo, `ap-northeast-1`)** — the closest supported region to Brisbane.
 
-Using a Lambda Web Function made migrating from LAMP much simpler than building on conventional AWS Lambda:
+Using a Lambda Web Function made migrating from a traditional server much simpler than building on conventional AWS Lambda:
 
 - **Plain HTTP server, no adapter glue:** [backend/index.ts](backend/index.ts) is a standard Node.js `node:http` server that binds to `AWS_LAMBDA_HTTP_ENDPOINT` in AWS and `127.0.0.1:5001` locally. There is no Lambda event/response translation, no API Gateway proxy schema, and no custom web-adapter layer — the same server code runs locally and in AWS.
-- **No API Gateway or Load Balancer:** Lambda Web Functions provide a managed HTTPS endpoint directly with built-in scaling and throttling limits (`--max-environments 4 --rate-limit 100`), removing API Gateway configuration and per-request gateway charges.
-- **Shared warm caches across concurrent requests:** Conventional Lambda handles one request per execution environment, forcing extra cold starts and duplicate downloads under concurrency. A Lambda Web Function serves concurrent HTTP requests inside a single warm environment, letting multiple users share the loaded 36-hour SQLite timetable in `/tmp`, the 5-second S3 realtime snapshot cache, and cached route GeoJSON in memory.
-- **Active-CPU billing & single-command deploys:** Billing covers active CPU and memory rather than idle time waiting on S3 or DynamoDB I/O, and deploying versioned revisions is a single `aws lambda-web deploy` command.
+- **No API Gateway or Load Balancer:** Lambda Web Functions provide a managed HTTPS endpoint directly with built-in scaling and rate limits (`--max-environments 4 --rate-limit 100`), removing API Gateway setup and per-request gateway fees.
+- **Shared warm caches across concurrent requests:** Conventional Lambda handles one request per execution environment, forcing extra cold starts and duplicate downloads when multiple requests arrive together. A Lambda Web Function handles concurrent requests inside a single warm environment, letting users share the loaded 36-hour SQLite timetable in `/tmp`, the 5-second live snapshot cache, and cached route shapes in memory.
+- **Pay for active work & single-command deploys:** Billing covers active CPU and memory rather than idle time waiting on storage lookups, and deploying a new version is a single `aws lambda-web deploy` command.
 
 ---
 
 ## Keeping Operating Costs Minimal
 
-A primary goal of converting LAMP to AWS Lambda was avoiding the fixed monthly cost of always-on servers and managed relational databases. Under light personal or small-group usage, the AWS footprint typically costs pennies to a few dollars per month (plus \$0 on free-tier static hosting), compared to tens of dollars per month for an always-on VPS + RDS stack:
+A primary goal of moving from a traditional server to AWS Lambda was avoiding the fixed monthly cost of always-on servers and managed databases. Under light personal or small-group usage, the AWS footprint typically costs pennies to a few dollars per month (plus \$0 on free-tier static hosting), compared to tens of dollars per month for an always-on server and cloud database:
 
-- **Scale-to-zero realtime polling:** Instead of polling TransLink 24/7, `Collector` tracks a DynamoDB demand timestamp (`id=realtime`) and stops automatically 5 minutes after the last active user request. A 128 MiB `CollectorChecker` checks demand once a minute and exits immediately when idle.
-- **SQLite in S3 instead of RDS/Aurora:** Because timetables change at most daily, compiling GTFS into an indexed SQLite file — plus a compact **36-hour rolling gzipped SQLite database** cached in Lambda memory/`/tmp` — removes always-on database costs while keeping cold starts fast. (During the nightly 23:00–03:00 Brisbane rollover window, the backend falls back to the full timetable.)
-- **On-demand DynamoDB with TTL:** Both `Sessions` (auto-expiring via TTL) and the single-row `Demand` table use `PAY_PER_REQUEST` billing with zero idle capacity charges.
-- **Caching & conditional requests:**
-  - The collector uses HTTP `ETag` conditional requests to TransLink and conditional S3 writes.
-  - The web backend caches the S3 snapshot for 5 seconds with conditional `ETag` revalidation and caches route GeoJSON in memory.
-  - The browser polls with a `?since=<hash>` content version to skip unchanged payloads and pauses polling automatically after 15 minutes of inactivity.
-  - OpenStreetMap stop coordinates are cached in S3 for 7 days rather than queried on every daily refresh.
-- **Storage, log, and scaling caps:** All CloudWatch log groups enforce **7-day retention**; S3 lifecycle rules expire noncurrent versions after 14 days; old GTFS datasets and Lambda deployment packages are pruned automatically; and the Lambda Web Function caps scaling (`--max-environments 4 --rate-limit 100`) to protect against traffic spikes.
-- **Static frontend offloaded to edge hosting:** Serving HTML, CSS, JS, and icons from free-tier edge hosting (such as Cloudflare Pages) keeps AWS compute focused strictly on dynamic API requests.
+- **Scale-to-zero live collection:** Instead of polling TransLink 24/7, `Collector` records a last-active timestamp in DynamoDB and stops automatically 5 minutes after the last user leaves. A tiny 128 MiB `CollectorChecker` checks once a minute and exits immediately when idle.
+- **SQLite files in S3 instead of an always-on database (RDS/Aurora):** Because timetables change at most once a day, compiling GTFS into an indexed SQLite file — plus a compact **36-hour rolling gzipped SQLite file** cached in Lambda memory/`/tmp` — eliminates always-on database charges while keeping cold starts fast. (During the nightly 23:00–03:00 Brisbane rollover window, the backend falls back to the full timetable.)
+- **Pay-per-request DynamoDB with auto-expiry (TTL):** Both `Sessions` and the single-row `Demand` table use `PAY_PER_REQUEST` billing with zero idle capacity charges.
+- **Caching & "only fetch if changed" requests (`ETag`):**
+  - The collector uses `ETag` checks with TransLink and conditional writes to S3 so unchanged data isn't reprocessed.
+  - The web backend caches the S3 snapshot for 5 seconds and caches route shapes in memory.
+  - The browser sends a `?since=<hash>` content version to skip unchanged updates and pauses automatically after 15 minutes of inactivity.
+  - OpenStreetMap stop coordinates are cached in S3 for 7 days rather than queried every night.
+- **Storage, log, and scaling caps:** All CloudWatch log groups automatically delete logs after **7 days**; S3 expires old object versions after 14 days; old timetables and Lambda deployment zips are pruned automatically; and the Lambda Web Function caps scaling (`--max-environments 4 --rate-limit 100`) to protect against unexpected traffic spikes.
+- **Static web files offloaded to free-tier edge hosting:** Serving HTML, CSS, JS, and icons from free-tier hosting (such as Cloudflare Pages) keeps AWS compute focused strictly on live data requests.
 
 ---
 
@@ -176,25 +176,25 @@ A primary goal of converting LAMP to AWS Lambda was avoiding the fixed monthly c
 
 | Path | Purpose |
 | --- | --- |
-| `index.html`, `app.js`, `*.js`, `styles.css` | Frontend source (built into `transitview.min.{js,css}` via `npm run build`) |
+| `index.html`, `app.js`, `*.js`, `styles.css` | Web UI source (bundled into `transitview.min.{js,css}` via `npm run build`) |
 | `backend/` | TypeScript Node.js 24 Lambda Web Function API (`node:sqlite` + S3/DynamoDB) |
-| `realtime/` | Python 3.13 demand-driven GTFS-RT collector Lambda & SQS job chain |
-| `static_data/` | Python 3.13 daily GTFS refresh, 36h rolling timetable, OSM stop alignment, & route GeoJSON builder |
-| `infrastructure.yaml` | CloudFormation template for S3, DynamoDB, SQS, EventBridge Scheduler, IAM, and Lambdas |
-| `deploy.ps1` | End-to-end build, test, bootstrap (`-Bootstrap`), and deployment script |
-| `examples/cloudflare-pages/` | Reusable Cloudflare Pages edge proxy, security headers, wake hook, & optional password gate |
-| `monitoring/` | Optional `StandaloneHealth` alerting stack, tests, templates, & registry generator |
-| `scripts/` | Frontend bundler (`build_frontend.mjs`), deployment package cleanup, & CloudWatch metric filter setup |
+| `realtime/` | Python 3.13 demand-driven live vehicle collector Lambda & SQS chain |
+| `static_data/` | Python 3.13 daily timetable refresh, 36h rolling SQLite, OpenStreetMap stop alignment, & route shapes |
+| `infrastructure.yaml` | AWS CloudFormation template creating S3, DynamoDB, SQS, schedules, IAM roles, and Lambdas |
+| `deploy.ps1` | End-to-end build, test, first-time setup (`-Bootstrap`), and deployment script |
+| `examples/cloudflare-pages/` | Ready-to-use Cloudflare Pages edge proxy, security headers, wake hook, & optional password gate |
+| `monitoring/` | Optional `StandaloneHealth` email alerting stack, tests, templates, & registry generator |
+| `scripts/` | Frontend bundler (`build_frontend.mjs`), old-package cleanup, & CloudWatch metric filter setup |
 | `tests/` | Offline JavaScript and Python unit test suites |
 
 ---
 
-## Offline Testing & Deploying Your Own Instance
+## Running Tests & Hosting Your Own Copy
 
-### Run Unit Tests Locally (Offline, No AWS Account Needed)
+### Run Tests Locally (Offline, No AWS Account Needed)
 
 ```powershell
-# Install JS dependencies, build TypeScript + minified frontend bundle, and run JS tests
+# Install JS dependencies, build TypeScript + minified web bundle, and run JS tests
 npm ci
 npm run build
 npm test
@@ -208,20 +208,20 @@ python -m pip install -r monitoring/requirements-dev.txt
 python -m unittest discover -s monitoring/tests -v
 ```
 
-> **Note:** Unit tests run completely offline, but running the live web app requires the AWS S3 timetable, realtime snapshot bucket, and DynamoDB tables created by deploying the stack.
+> **Note:** Unit tests run completely offline on your computer, but running the live TransitView app requires deploying the AWS backend first so it can download timetables and live vehicle data.
 
-### Deploy to Your Own AWS Account
+### Host Your Own Copy on AWS
 
-See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for full step-by-step instructions, including:
-- First-time AWS setup via `.\deploy.ps1 -Bootstrap`
-- Hosting the static frontend and edge proxy on Cloudflare Pages (with optional first-time password gate)
-- Deploying the included `StandaloneHealth` alerting stack
-- A ready-to-use **Frontier LLM Deployment Prompt** for deploying with an AI coding agent that has AWS CLI access.
+See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a beginner-friendly guide covering:
+- **Option 1 (Easiest):** A copy-paste prompt for an AI coding assistant (Claude Code, Codex, Antigravity, Cursor, etc.) that has AWS CLI access, so it can walk you through setup step by step.
+- **Option 2 (Scripted):** One-command first-time AWS setup via `.\deploy.ps1 -Bootstrap`.
+- Testing the live app in your local browser first or hosting it online with Cloudflare Pages (including an optional first-time password gate).
+- Optional email alerting with `StandaloneHealth`.
 
 ### Adapting TransitView to Another City
 
-Although configured for Brisbane / South East Queensland (TransLink) by default, adapting it to another GTFS + GTFS-RT transit agency only requires updating:
-1. **Static GTFS feed URL & timezone:** `FEED` and `Australia/Brisbane` in [static_data/refresh.py](static_data/refresh.py), [static_data/rolling.py](static_data/rolling.py), [static_data/routes.py](static_data/routes.py), and `DailyRefresh` in [infrastructure.yaml](infrastructure.yaml).
-2. **GTFS-RT feed URLs:** `URLS` in [realtime/runtime.py](realtime/runtime.py).
-3. **Default map center & region buffer:** `BRISBANE_CENTER` and `MAX_REGION_DISTANCE_KM` in [app.js](app.js) (plus local timezone offset helpers in [backend/arrivals.ts](backend/arrivals.ts) and [ui-handlers.js](ui-handlers.js)).
-4. **OSM stop code matching (optional):** `extract_stop_id` in [static_data/osm_stops.py](static_data/osm_stops.py).
+TransitView is configured for Brisbane / South East Queensland (TransLink) by default, but adapting it to another city that publishes standard GTFS timetable and GTFS-RT live feeds only requires updating:
+1. **Static timetable feed URL & timezone:** `FEED` and `Australia/Brisbane` in [static_data/refresh.py](static_data/refresh.py), [static_data/rolling.py](static_data/rolling.py), [static_data/routes.py](static_data/routes.py), and `DailyRefresh` in [infrastructure.yaml](infrastructure.yaml).
+2. **Live vehicle/trip feed URLs:** `URLS` in [realtime/runtime.py](realtime/runtime.py).
+3. **Default map center & region radius:** `BRISBANE_CENTER` and `MAX_REGION_DISTANCE_KM` in [app.js](app.js) (plus local timezone offset helpers in [backend/arrivals.ts](backend/arrivals.ts) and [ui-handlers.js](ui-handlers.js)).
+4. **OpenStreetMap stop code matching (optional):** `extract_stop_id` in [static_data/osm_stops.py](static_data/osm_stops.py).
