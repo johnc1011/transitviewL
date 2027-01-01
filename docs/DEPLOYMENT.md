@@ -11,7 +11,7 @@ This guide explains how to deploy your own copy of **TransitView** on AWS (plus 
 1. **AWS account** with IAM permissions for CloudFormation, Lambda (including AWS Lambda Web Functions), S3, DynamoDB, SQS, EventBridge Scheduler, IAM, and CloudWatch Logs.
 2. **AWS CLI v2 (v2.38+)** installed and configured (including `aws lambda-web` support) in a region that supports AWS Lambda Web Functions (e.g. `ap-northeast-1`).
 3. **Node.js 24+** and **Python 3.13+**.
-4. **PowerShell** (Windows PowerShell 5.1 or cross-platform PowerShell 7 `pwsh`).
+4. **PowerShell** (Windows PowerShell 5.1, or cross-platform PowerShell 7 `pwsh` on macOS/Linux — alternatively, use Option 2 below to let a Frontier LLM run the equivalent AWS CLI commands directly in bash/zsh).
 5. *(Optional)* A **Cloudflare Pages** project (or any static host with an edge reverse proxy) to serve the frontend and inject origin auth headers.
 
 ---
