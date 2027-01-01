@@ -12,9 +12,21 @@ TransitView has two halves — and you don't have to set up everything at once:
 
 ### What Does It Cost & Is It Safe?
 
-- **Typical cost:** Under personal or small-group use, AWS typically costs **pennies to a few dollars per month**, and Cloudflare Pages is **\$0** on its free tier.
-- **Built-in cost guardrails:** Live vehicle collection stops automatically 5 minutes after you close the app, CloudWatch logs auto-delete after 7 days, scaling is capped (`max 4 environments`), and everything lives inside one cleanly removable AWS stack (see [Teardown](#teardown)).
+- **Typical cost:** Under light personal or small-group use, AWS typically costs **pennies to a few dollars per month**, and Cloudflare Pages is **\$0** on its free tier.
+- **Built-in cost guardrails:** Live vehicle collection stops automatically 5 minutes after you close the app, AWS logs auto-delete after 7 days, scaling is capped (`max 4 environments`), and everything lives inside one cleanly removable AWS stack (see [Teardown](#teardown-delete-everything-cleanly)).
 - **Security rule:** Never commit AWS credentials, `deploy.local.psd1`, `.env.secrets.local`, or `monitoring/local/` to Git. All of these are already listed in `.gitignore`.
+
+<details>
+<summary><strong>Quick AWS Glossary (if you're new to AWS)</strong></summary>
+
+- **CloudFormation stack:** A single named group of AWS resources created from one template (`infrastructure.yaml`) so everything can be updated or deleted cleanly together.
+- **S3 bucket:** A private cloud storage folder in AWS (bucket names must be globally unique across all AWS accounts).
+- **Lambda / Lambda Web Function:** AWS code that runs on demand and sleeps when nobody is using it. TransitView uses regular Lambdas for background data collection and a Lambda Web Function for its web API.
+- **DynamoDB:** A lightweight, pay-per-use AWS database (costs \$0 while idle).
+- **CloudWatch:** Where AWS stores function logs and error metrics (set to auto-delete after 7 days).
+- **SNS:** AWS's notification service, used only by optional monitoring to send alert emails.
+
+</details>
 
 ---
 
@@ -22,8 +34,8 @@ TransitView has two halves — and you don't have to set up everything at once:
 
 Before running either option below, make sure you have:
 
-1. **An AWS account** with permissions to create CloudFormation stacks, Lambda functions (including Lambda Web Functions), S3 buckets, DynamoDB tables, SQS queues, EventBridge schedules, IAM roles, and CloudWatch log groups.
-2. **AWS CLI v2 (version 2.38 or newer)** installed and signed in (`aws sts get-caller-identity` should print your AWS account number, and `aws lambda-web help` should print help text instead of an error).
+1. **An AWS account** with permissions to create the resources in `infrastructure.yaml` (CloudFormation, Lambda, S3, DynamoDB, SQS, EventBridge schedules, IAM roles, and CloudWatch logs).
+2. **AWS CLI v2 (version 2.38 or newer)** installed and signed in (run `aws configure` or `aws sso login` once; you're ready when `aws sts get-caller-identity` prints your AWS account number and `aws lambda-web help` prints help text instead of an error).
    - *Region tip:* Pick a region that supports **AWS Lambda Web Functions**. As of late 2026, Australian regions are not yet supported, so **`ap-northeast-1` (Tokyo)** is the closest choice for Brisbane.
 3. **Git**, **Node.js 24+** (`node -v`), and **Python 3.13+** (`python --version`).
 4. **For Option 1 (AI-assisted, easiest):** An AI coding agent with terminal access (such as Claude Code, Codex, Antigravity, or Gemini CLI).
@@ -243,7 +255,7 @@ To remove all AWS resources and stop any ongoing charges:
    ```powershell
    aws lambda-web delete-web-function --function-name transitview --region ap-northeast-1
    ```
-2. Empty the three S3 buckets (`TransitData`, `RealtimeData`, and your artifact bucket — including any old object versions in S3).
+2. Empty the three S3 buckets (`TransitData`, `RealtimeData`, and your artifact bucket — AWS will not delete a bucket until it is empty, including old file versions; in the AWS Console open **S3**, filter by your stack name, and click **Empty** on each bucket).
 3. Delete the CloudFormation stack:
    ```powershell
    aws cloudformation delete-stack --stack-name transitview --region ap-northeast-1

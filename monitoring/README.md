@@ -1,4 +1,30 @@
-# Standalone Lambda health checker
+# StandaloneHealth (Optional Email Alerting)
+
+`StandaloneHealth` is an **optional** background monitor that checks your TransitView AWS stack every 5 minutes and emails you (via AWS SNS) if live feeds stop updating, daily timetables go stale, dead-letter queues pile up, or Lambda functions start throwing errors.
+
+You do **not** need this to run TransitView — only set it up if you want automated health emails.
+
+## Quick Start for TransitView
+
+1. **Deploy TransitView first** (see [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md)).
+2. **Install the local monitoring tools:**
+   ```powershell
+   python -m pip install -r monitoring/requirements-dev.txt
+   ```
+3. **Generate your private, git-ignored config automatically from your deployed TransitView stack:**
+   ```powershell
+   python monitoring/generate_transitview_registry.py --stack-name transitview --region ap-northeast-1
+   ```
+4. **Stage the monitor in safe test ("shadow") mode first** (it runs all checks and writes logs, but does **not** send emails yet; set `$env:AWS_PROFILE` first if using a named AWS profile):
+   ```powershell
+   .\monitoring\release.ps1 -Registry monitoring\local\registry.yaml -Stage -Bucket <your-artifact-bucket> -Region ap-northeast-1
+   ```
+   This prepares a CloudFormation **change set** (a preview of what AWS will create) without running it yet. Review and execute it in the AWS Console under **CloudFormation → StandaloneHealth → Change sets**.
+5. **Turn on live emails:** In the AWS Console under **SNS**, subscribe your email address to the topic `StandaloneHealth` created, click the confirmation link AWS emails you, and re-run step 4 with `-Mode live -Alarm on`.
+
+---
+
+## Advanced Reference: Standalone Lambda Health Checker
 
 Run a shared checker on a five-minute schedule. Each application supplies a YAML profile and can implement its own read-only health-check callback in any Lambda runtime. A callback can return several independent results. The monitor owns incident history, escalation, reminders, recovery, notification delivery and one optional heartbeat alarm per stack.
 

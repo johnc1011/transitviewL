@@ -101,10 +101,10 @@ flowchart LR
         Collector["Live Collector Lambda<br/>(Demand-driven, ~20s)"]
     end
 
-    subgraph Storage["Serverless Storage (No RDS)"]
-        S3Static[("S3: SQLite Timetables<br/>36h rolling + Route GeoJSON")]
+    subgraph Storage["Serverless Storage (No Always-On Database)"]
+        S3Static[("S3: SQLite Timetables<br/>36h rolling + Route Shapes")]
         S3Live[("S3: Live Snapshot<br/>snapshot.json.gz")]
-        DDB[("DynamoDB<br/>Sessions (TTL) & Demand")]
+        DDB[("DynamoDB<br/>Sessions (auto-expiring) & Demand")]
     end
 
     subgraph App["Serving & User Experience"]
@@ -131,14 +131,14 @@ flowchart LR
     GPS --> UI
 ```
 
-TransitView replaces an always-on server and relational database with four layers:
+TransitView replaces an always-on server and database with four layers:
 
-1. **External & User Inputs:** Nightly TransLink GTFS schedules (public timetable files), live TransLink GTFS-RT feeds (live vehicle GPS and delay updates), OpenStreetMap (map tiles in the browser + weekly stop-pin alignment), and the user's device GPS and stop selections.
-2. **Serverless Data Pipelines:** A **Daily Refresh Lambda** compiles the timetable and OpenStreetMap stop coordinates into an indexed SQLite database, a compact 36-hour rolling gzipped SQLite file, and per-route map shapes (GeoJSON). A **Demand-Driven Live Collector Lambda** (chained via an SQS queue and checked by a tiny 1-minute Lambda) fetches live vehicle updates every ~20 seconds **only while someone is actively using the app**.
-3. **Serverless Storage (No Always-On Database):** Static timetables and route shapes live in **S3** (cloud file storage); the latest live snapshot (`snapshot.json.gz`) lives in **S3**; anonymous user sessions (auto-expiring via TTL) and the active-demand flag live in **DynamoDB** (lightweight cloud database); and saved stop lists, preferences, and map state live in **browser `localStorage`**.
-4. **Serving & User Experience:** A Node.js 24 **AWS Lambda Web Function** merges cached S3 SQLite + live snapshot + DynamoDB sessions behind a **Static Host & Edge Proxy** (`examples/cloudflare-pages/`) that serves the web page files, attaches authentication headers, wakes the collector on page load, and supports an optional first-time access password.
+1. **External & User Inputs:** Nightly TransLink timetables (GTFS), live TransLink vehicle GPS and delay updates (GTFS-RT), OpenStreetMap (map tiles in your browser + weekly stop-pin alignment), and your device GPS and tapped stops.
+2. **Serverless Data Pipelines:** A **Daily Refresh** function compiles the timetable and OpenStreetMap stop locations into a compact SQLite file (covering a rolling 36-hour window for fast loading) plus per-route map shapes. A **Live Collector** function (scheduled via an AWS queue, SQS) fetches live vehicle updates every ~20 seconds **only while someone is actively using the app**.
+3. **Serverless Storage (No Always-On Database):** Timetables, route shapes, and the latest live vehicle snapshot (`snapshot.json.gz`) are stored as plain files in **AWS S3** (cloud file storage). Anonymous active sessions (auto-expiring after inactivity) and a single "someone is watching" timestamp live in **AWS DynamoDB** (lightweight cloud database). Your saved stop lists, preferences, and map position stay directly in your browser.
+4. **Serving & User Experience:** An **AWS Lambda Web Function** reads the cached files and database to calculate arrivals. In front of it sits a lightweight **Static Host & Edge Proxy** (for example, free-tier Cloudflare Pages) that serves the web files, adds a shared secret so strangers cannot call AWS directly, wakes the live collector when you open the page, and supports an optional first-time access password.
 
-*(Optional monitoring — `StandaloneHealth` under [monitoring/](monitoring/README.md) — runs independently outside the main app to watch for errors or stale data and send email alerts via AWS SNS.)*
+*(Optional monitoring — `StandaloneHealth` under [monitoring/](monitoring/README.md) — runs separately outside the main app to watch for errors or stale data and send email alerts.)*
 
 ---
 
@@ -161,18 +161,18 @@ For TransitView, this made moving off a traditional server much simpler than usi
 
 ## Keeping Operating Costs Minimal
 
-A primary goal of moving from a traditional server to AWS Lambda was avoiding the fixed monthly cost of always-on servers and managed databases. Under light personal or small-group usage, the AWS footprint typically costs pennies to a few dollars per month (plus \$0 on free-tier static hosting), compared to tens of dollars per month for an always-on server and cloud database:
+A primary goal of moving from a traditional server to AWS Lambda was avoiding the fixed monthly cost of always-on servers and cloud databases. Under light personal or small-group usage, the AWS footprint typically costs **pennies to a few dollars per month** (plus \$0 on Cloudflare Pages' free tier), compared to tens of dollars per month for an always-on server and database:
 
-- **Scale-to-zero live collection:** Instead of polling TransLink 24/7, `Collector` records a last-active timestamp in DynamoDB and stops automatically 5 minutes after the last user leaves. A tiny 128 MiB `CollectorChecker` checks once a minute and exits immediately when idle.
-- **SQLite files in S3 instead of an always-on database (RDS/Aurora):** Because timetables change at most once a day, compiling GTFS into an indexed SQLite file — plus a compact **36-hour rolling gzipped SQLite file** cached in Lambda memory/`/tmp` — eliminates always-on database charges while keeping cold starts fast. (During the nightly 23:00–03:00 Brisbane rollover window, the backend falls back to the full timetable.)
-- **Pay-per-request DynamoDB with auto-expiry (TTL):** Both `Sessions` and the single-row `Demand` table use `PAY_PER_REQUEST` billing with zero idle capacity charges.
-- **Caching & "only fetch if changed" requests (`ETag`):**
-  - The collector uses `ETag` checks with TransLink and conditional writes to S3 so unchanged data isn't reprocessed.
-  - The web backend caches the S3 snapshot for 5 seconds and caches route shapes in memory.
-  - The browser sends a `?since=<hash>` content version to skip unchanged updates and pauses automatically after 15 minutes of inactivity.
-  - OpenStreetMap stop coordinates are cached in S3 for 7 days rather than queried every night.
-- **Storage, log, and scaling caps:** All CloudWatch log groups automatically delete logs after **7 days**; S3 expires old object versions after 14 days; old timetables and Lambda deployment zips are pruned automatically; and the Lambda Web Function caps scaling (`--max-environments 4 --rate-limit 100`) to protect against unexpected traffic spikes.
-- **Static web files offloaded to free-tier edge hosting:** Serving HTML, CSS, JS, and icons from free-tier hosting (such as Cloudflare Pages) keeps AWS compute focused strictly on live data requests.
+- **Scale-to-zero live collection:** Instead of fetching live vehicle data 24/7, the collector records a last-active timestamp in DynamoDB and stops automatically 5 minutes after the last user leaves. A tiny background checker runs once a minute and exits immediately when nobody is active.
+- **SQLite files in S3 instead of an always-on database:** Because timetables change at most once a day, compiling them into a compact **36-hour rolling SQLite file** stored in S3 — and cached in memory on the Lambda function — avoids always-on database charges completely while keeping startup fast. (During the late-night 23:00–03:00 Brisbane changeover window, the backend automatically falls back to the full timetable.)
+- **Pay-per-use DynamoDB with auto-expiry:** Both the session table (auto-expiring after inactivity) and the single-row demand table use pay-per-request billing — \$0 while idle.
+- **Caching & "only fetch if changed" requests:**
+  - The collector checks whether TransLink's feed actually changed (via HTTP `ETag`) before downloading or rewriting S3.
+  - The web backend caches the live snapshot for 5 seconds and caches route shapes in memory.
+  - Your browser skips re-rendering unchanged responses and automatically pauses live updates after 15 minutes of inactivity.
+  - OpenStreetMap stop coordinates are cached in S3 for 7 days rather than fetched every night.
+- **Automatic cleanup & traffic caps:** AWS logs (CloudWatch) automatically delete after **7 days**; S3 expires old file backups after 14 days; old timetables and deployment packages are pruned automatically; and the Lambda Web Function caps concurrency and request rate (`--max-environments 4 --rate-limit 100`) to protect against unexpected traffic spikes.
+- **Static web files offloaded to free-tier hosting:** Serving the HTML, CSS, JavaScript, and icons from free-tier hosting (such as Cloudflare Pages) keeps AWS compute focused strictly on live data requests.
 
 ---
 
@@ -181,15 +181,15 @@ A primary goal of moving from a traditional server to AWS Lambda was avoiding th
 | Path | Purpose |
 | --- | --- |
 | `index.html`, `app.js`, `*.js`, `styles.css` | Web UI source (bundled into `transitview.min.{js,css}` via `npm run build`) |
-| `backend/` | TypeScript Node.js 24 Lambda Web Function API (`node:sqlite` + S3/DynamoDB) |
-| `realtime/` | Python 3.13 demand-driven live vehicle collector Lambda & SQS chain |
-| `static_data/` | Python 3.13 daily timetable refresh, 36h rolling SQLite, OpenStreetMap stop alignment, & route shapes |
-| `infrastructure.yaml` | AWS CloudFormation template creating S3, DynamoDB, SQS, schedules, IAM roles, and Lambdas |
-| `deploy.ps1` | End-to-end build, test, first-time setup (`-Bootstrap`), and deployment script |
-| `examples/cloudflare-pages/` | Ready-to-use Cloudflare Pages edge proxy, security headers, wake hook, & optional password gate |
-| `monitoring/` | Optional `StandaloneHealth` email alerting stack, tests, templates, & registry generator |
-| `scripts/` | Frontend bundler (`build_frontend.mjs`), old-package cleanup, & CloudWatch metric filter setup |
-| `tests/` | Offline JavaScript and Python unit test suites |
+| `backend/` | Node.js 24 web API that runs inside the AWS Lambda Web Function |
+| `realtime/` | Python demand-driven live vehicle collector (runs only while users are active) |
+| `static_data/` | Python nightly timetable builder, 36-hour rolling SQLite slicer, OpenStreetMap stop alignment, & route shapes |
+| `infrastructure.yaml` | AWS CloudFormation template that creates all cloud storage, queues, schedules, permissions, and functions |
+| `deploy.ps1` | Automated build, test, first-time setup (`-Bootstrap`), and update script |
+| `examples/cloudflare-pages/` | Ready-to-use Cloudflare Pages proxy with security headers, wake hook, & optional first-time password gate |
+| `monitoring/` | Optional `StandaloneHealth` email alerting stack, tests, templates, & setup helper |
+| `scripts/` | Frontend bundler (`build_frontend.mjs`), old-package cleanup, & log-metric setup |
+| `tests/` | Offline JavaScript and Python automated tests |
 
 ---
 
