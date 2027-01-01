@@ -1,7 +1,13 @@
 {
   "name": "transitview",
+  "description": "Live Brisbane (TransLink SEQ) transit tracker running serverlessly on AWS Lambda",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/johnc1011/transitviewL.git"
+  },
   "scripts": {
     "test": "node --test tests/*.test.js",
     "build:web": "node scripts/build_frontend.mjs",

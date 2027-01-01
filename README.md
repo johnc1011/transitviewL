@@ -1,8 +1,10 @@
 # TransitView
 
+[![CI](https://github.com/johnc1011/transitviewL/actions/workflows/ci.yml/badge.svg)](https://github.com/johnc1011/transitviewL/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A live Brisbane (South East Queensland / TransLink) transit tracker for buses, trains, and ferries, built to run on AWS Lambda so it sleeps when nobody is using it and costs very little to run.
 
-- **License:** [MIT](LICENSE)
 - **Want to run your own copy?** See the **[Self-Hosting Guide](docs/DEPLOYMENT.md)** *(includes an easy AI-assisted setup option as well as a step-by-step script)*
 
 <table>
@@ -229,3 +231,16 @@ TransitView is configured for Brisbane / South East Queensland (TransLink) by de
 2. **Live vehicle/trip feed URLs:** `URLS` in [realtime/runtime.py](realtime/runtime.py).
 3. **Default map center & region radius:** `BRISBANE_CENTER` and `MAX_REGION_DISTANCE_KM` in [app.js](app.js) (plus local timezone offset helpers in [backend/arrivals.ts](backend/arrivals.ts) and [ui-handlers.js](ui-handlers.js)).
 4. **OpenStreetMap stop code matching (optional):** `extract_stop_id` in [static_data/osm_stops.py](static_data/osm_stops.py).
+
+---
+
+## Data & Third-Party Credits
+
+- **Transit schedules & live vehicle data:** South East Queensland GTFS and GTFS-RT feeds provided by **TransLink** (Queensland Department of Transport and Main Roads).
+- **Map tiles & stop coordinate alignment:** Map tiles and Overpass bus-stop coordinates © **OpenStreetMap contributors**.
+- **Mapping library:** [Leaflet](https://leafletjs.com/) (BSD-2-Clause License).
+
+## Contributing & Security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local testing and pull request guidelines, and [SECURITY.md](SECURITY.md) for security reporting and self-hosting reminders.
+
