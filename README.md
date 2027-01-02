@@ -22,7 +22,7 @@ See the [Self-Hosting Guide](docs/DEPLOYMENT.md) for the PowerShell deployment s
   </tr>
 </table>
 
-> **Mobile & desktop:** TransitView is optimised for phones as well as desktop browsers (touch-friendly long-press stop selection, swipeable bottom **Arrivals** drawer, and compact mobile vehicle cards). Desktop screenshots are used for the rest of the guide below.
+> **Mobile & desktop:** TransitView is optimised for phones as well as desktop browsers (touch-friendly long-press stop selection, swipeable bottom **Arrivals** drawer, and compact mobile vehicle cards). Mobile screenshots are used for the rest of the guide below.
 
 ---
 
@@ -57,16 +57,20 @@ To run your own instance, follow the [Self-Hosting Guide](docs/DEPLOYMENT.md). A
 
 ### 2. Inspecting a Vehicle & Highlighting Its Route
 
-![TransitView route highlight and live vehicle details card for Route 60 across Brisbane CBD](docs/images/route-vehicle.png)
+<p align="center">
+  <img src="docs/images/route-vehicle.png" width="320" alt="TransitView mobile view showing Route 60 route highlight and expanded live vehicle details card" />
+</p>
 
-Click any row in **Upcoming Arrivals** or any vehicle icon on the map to:
+Tap or click any row in **Upcoming Arrivals** or any vehicle icon on the map to:
 - **See its route on the map:** Highlights the exact route path for that trip and shows clickable stop dots along the way.
 - **Check arrival times & destination:** Shows when the vehicle last reported, where it is heading, its predicted arrival time at your selected stop, and when it reaches the end of the line.
 - **View live tracking details:** Expand the arrow on the vehicle card to see extra details, the vehicle's current stop, how early or late it is, whether it is stopped or moving, and its live position.
 
 ### 3. Menu: Saved Stop Lists, Show All Vehicles & Spoken Arrivals
 
-![TransitView slide-out menu showing Saved Stop Lists, Show All Vehicles, and Spoken Arrivals preferences](docs/images/menu-drawer.png)
+<p align="center">
+  <img src="docs/images/menu-drawer.png" width="320" alt="TransitView mobile slide-out menu showing Saved Stop Lists, Show All Vehicles, and Spoken Arrivals preferences" />
+</p>
 
 Open the **Menu** button in the top-right corner of the map to manage stops and preferences:
 - **Selected Stops:** Review your active stops, jump to any stop on the map, or remove individual stops.
@@ -78,7 +82,7 @@ Open the **Menu** button in the top-right corner of the map to manage stops and 
 ### 4. Mobile Behaviour & Inactivity Pause
 
 - **Swipeable Arrivals sheet:** On mobile screens (shown at the top of this page), drag or tap the **Arrivals** bar to toggle between collapsed, a 3-arrival preview, or the full list.
-- **Compact vehicle cards:** Tapping a vehicle opens a bottom card with the same expandable live tracking details without covering the map.
+- **Compact vehicle cards:** Tapping a vehicle opens a bottom card (shown above) with expandable live tracking details without covering the map.
 - **Automatic inactivity pause:** After 15 minutes with no interaction, TransitView asks *"Are you still using TransitView?"* and pauses live updates 2 minutes later so forgotten tabs do not waste battery or background usage.
 
 ---
