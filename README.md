@@ -58,7 +58,7 @@ To run your own instance, follow the [Self-Hosting Guide](docs/DEPLOYMENT.md). A
 ### 2. Inspecting a Vehicle & Highlighting Its Route
 
 <p align="center">
-  <img src="docs/images/route-vehicle.png" width="320" alt="TransitView mobile view showing Route 60 route highlight and expanded live vehicle details card" />
+  <img src="docs/images/mobile-route-vehicle.png" width="320" alt="TransitView mobile view showing Route 199 highlighted across Victoria Bridge in Brisbane CBD and its expanded live vehicle details card" />
 </p>
 
 Tap or click any row in **Upcoming Arrivals** or any vehicle icon on the map to:
@@ -69,7 +69,7 @@ Tap or click any row in **Upcoming Arrivals** or any vehicle icon on the map to:
 ### 3. Menu: Saved Stop Lists, Show All Vehicles & Spoken Arrivals
 
 <p align="center">
-  <img src="docs/images/menu-drawer.png" width="320" alt="TransitView mobile slide-out menu showing Saved Stop Lists, Show All Vehicles, and Spoken Arrivals preferences" />
+  <img src="docs/images/mobile-menu-drawer.png" width="320" alt="TransitView mobile slide-out menu showing Saved Stop Lists, Show All Vehicles, and Spoken Arrivals preferences" />
 </p>
 
 Open the **Menu** button in the top-right corner of the map to manage stops and preferences:
