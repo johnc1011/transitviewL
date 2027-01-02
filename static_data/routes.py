@@ -1,4 +1,4 @@
-"""Generate and publish cleaned per-route GeoJSON files from a Translink GTFS feed."""
+"""Generate and publish cleaned per-route GeoJSON files from a TransLink GTFS feed."""
 import argparse
 import base64
 from collections import defaultdict
@@ -688,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='Build cleaned per-route GeoJSON files from GTFS.')
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--source', type=Path, help='Path to GTFS zip archive or extracted folder')
-    group.add_argument('--download', action='store_true', help='Download the live Translink SEQ_GTFS.zip feed')
+    group.add_argument('--download', action='store_true', help='Download the live TransLink SEQ_GTFS.zip feed')
     parser.add_argument('--output', type=Path, default=Path('transit_routes'), help='Output directory (default: transit_routes)')
     parser.add_argument('--date', dest='start_date', help='Active calendar window start date YYYY-MM-DD (default: Brisbane today)')
     parser.add_argument('--window-days', type=int, default=WINDOW_DAYS, help=f'Active calendar window length in days (default: {WINDOW_DAYS})')

@@ -27,7 +27,7 @@ Editing [`transitview.config.json`](../transitview.config.json) automatically up
 
 ## Section-by-Section Reference (`transitview.config.json`)
 
-### `city` — Geography & Timezone
+### `city` | Geography & Timezone
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -35,10 +35,10 @@ Editing [`transitview.config.json`](../transitview.config.json) automatically up
 | `regionLabel` | `"the Brisbane region"` | Phrase used in the out-of-region banner (`"<name> Transit Tracker is intended for <regionLabel>."`). |
 | `timezone` | `"Australia/Brisbane"` | IANA timezone for nightly GTFS refresh schedule, rolling timetable start, and feed freshness checks. |
 | `utcOffsetSeconds` | `36000` | Fixed local standard UTC offset in seconds (`+10h` = `36000`) used for fast service-day and arrival countdown arithmetic in backend/frontend. **Note:** Exact for Brisbane (no Daylight Saving Time); cities observing DST require IANA timezone conversion in `backend/arrivals.ts`, `backend/static-data.ts`, `backend/vehicle-filter.ts`, and `ui-handlers.js`. |
-| `center.lat` / `center.lon` | `-27.4698` / `153.0251` | Default initial map center when no saved GPS location exists and reference point for region distance checks. |
+| `center.lat` / `center.lon` | `-27.4698` / `153.0251` | Default initial map centre when no saved GPS location exists and reference point for region distance checks. |
 | `maxRegionDistanceKm` | `150` | Distance from `city.center` beyond which the out-of-region warning banner is shown. |
 
-### `feeds` — GTFS, GTFS-RT & OpenStreetMap Sources
+### `feeds` | GTFS, GTFS-RT & OpenStreetMap Sources
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ Editing [`transitview.config.json`](../transitview.config.json) automatically up
 | `osm.minValidNodes` | `1000` | Minimum OSM stop nodes required before accepting a refresh result. |
 | `osm.bboxPadDegrees` | `0.05` | Padding (degrees) added around the GTFS stop bounding box when querying Overpass. |
 
-### `storage` — S3 Keys, Prefixes, Filenames & DynamoDB Key
+### `storage` | S3 Keys, Prefixes, Filenames & DynamoDB Key
 
 All Python writers and Node.js readers share these keys so renaming a file or prefix cannot cause drift:
 
@@ -74,15 +74,15 @@ All Python writers and Node.js readers share these keys so renaming a file or pr
 | `routesBlobPrefix` | `"routes/blobs/"` | S3 prefix for content-addressed per-route `.geojson.gz` blobs. |
 | `osmCacheKey` | `"osm/stops.json"` | S3 cache key for normalized Overpass stop coordinates. |
 
-### `compression` — Gzip Compression Levels (`1`–`9`)
+### `compression` | Gzip Compression Levels (`1`–`9`)
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `realtimeSnapshotGzipLevel` | `2` | Fast gzip level for the frequent live `snapshot.json.gz` writes (optimizes Lambda latency). |
+| `realtimeSnapshotGzipLevel` | `2` | Fast gzip level for the frequent live `snapshot.json.gz` writes (optimises Lambda latency). |
 | `rollingTimetableGzipLevel` | `6` | Balanced gzip level for the daily rolling SQLite download (`data.sqlite.gz`). |
 | `routeGeometryGzipLevel` | `6` | Balanced gzip level for per-route `.geojson.gz` blobs. |
 
-### `realtime` — Collector Cadence, Leases & Freshness
+### `realtime` | Collector Cadence, Leases & Freshness
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ All Python writers and Node.js readers share these keys so renaming a file or pr
 | `startupReadBudgetMs` | `500` | Max time (ms) `POST /startup` waits to check snapshot freshness before waking the collector. |
 | `demandWakeCooldownSeconds` | `2` | Minimum interval (seconds) between duplicate immediate collector wake invocations. |
 
-### `timetable` & `routes` — Rolling Window, Retention & Cache Caps
+### `timetable` & `routes` | Rolling Window, Retention & Cache Caps
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -151,7 +151,7 @@ You can override select values at runtime without editing `transitview.config.js
 ## Common Customization Workflows
 
 ### Adapting TransitView to Another City
-1. Edit the **`city`** and **`feeds`** sections of [`transitview.config.json`](../transitview.config.json) (city name, center lat/lon, timezone, UTC offset, GTFS zip URL, GTFS-RT URLs). *(If your city observes Daylight Saving Time, also replace the fixed `utcOffsetSeconds` math in `backend/arrivals.ts`, `backend/static-data.ts`, `backend/vehicle-filter.ts`, and `ui-handlers.js` with IANA timezone formatting.)*
+1. Edit the **`city`** and **`feeds`** sections of [`transitview.config.json`](../transitview.config.json) (city name, centre lat/lon, timezone, UTC offset, GTFS zip URL, GTFS-RT URLs). *(If your city observes Daylight Saving Time, also replace the fixed `utcOffsetSeconds` math in `backend/arrivals.ts`, `backend/static-data.ts`, `backend/vehicle-filter.ts`, and `ui-handlers.js` with IANA timezone formatting.)*
 2. *(Optional)* Update `extract_stop_id` in [`static_data/osm_stops.py`](../static_data/osm_stops.py) if your city's OpenStreetMap stop `ref` tags use a format other than 6-digit zero-padded codes.
 3. Run `npm run build`, verify tests (`npm test && python -m pytest -q`), and deploy with `.\deploy.ps1`.
 

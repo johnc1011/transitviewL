@@ -5,7 +5,7 @@
 
 A live Brisbane (South East Queensland / TransLink) transit tracker for buses, trains, and ferries, built to run on AWS Lambda so it sleeps when nobody is using it and costs very little to run.
 
-- **Want to run your own copy?** See the **[Self-Hosting Guide](docs/DEPLOYMENT.md)** *(includes an easy AI-assisted setup option as well as a step-by-step script)*
+See the [Self-Hosting Guide](docs/DEPLOYMENT.md) for the PowerShell deployment script and an optional AI-assisted walkthrough.
 
 <table>
   <tr>
@@ -17,8 +17,8 @@ A live Brisbane (South East Queensland / TransLink) transit tracker for buses, t
     </td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Desktop</strong> — live map &amp; Upcoming Arrivals side by side</sub></td>
-    <td align="center"><sub><strong>Mobile</strong> — portrait map &amp; swipeable LIVE arrivals drawer</sub></td>
+    <td align="center"><sub><strong>Desktop</strong> · live map &amp; Upcoming Arrivals side by side</sub></td>
+    <td align="center"><sub><strong>Mobile</strong> · portrait map &amp; swipeable LIVE arrivals drawer</sub></td>
   </tr>
 </table>
 
@@ -32,27 +32,27 @@ A live Brisbane (South East Queensland / TransLink) transit tracker for buses, t
 
 - **Deciding which nearby stop to walk to:** Select several nearby stops at once (across different streets, bus corridors, train stations, or ferry terminals) and view all upcoming arrivals in one merged live list, rather than checking one stop at a time.
 - **Visually seeing where approaching vehicles go:** At a busy stop or interchange, click any vehicle on the map (or any arrival row) to immediately draw its exact route and stops on the map.
-- **Seeing all live vehicles in an area simultaneously:** Toggle **Show All Vehicles** to see every active bus, train, and ferry moving across the visible map at once, rather than only one selected route.
+- **Nearby vehicles:** Turn on **Show All Vehicles** to see up to 100 buses, trains and ferries in the visible map area by default.
 - **Hands-free countdowns before leaving:** Turn on **Spoken Arrivals** to have the next 3 live arrivals read aloud every 30 seconds while getting ready to head out.
 - **Switching between saved stop groups:** Save named sets of stops (*Home*, *Work*, *Brisbane CBD*, etc.) on your device and switch between them in one tap, with no account or login.
 - **Clear live GPS vs. timetable visibility:** Clearly distinguish live GPS-tracked arrivals from timetable estimates, filter out buses still sitting at the depot before starting their trip, and inspect live delay details when useful.
 
 ### Background: From Always-On Server (LAMP) to AWS Lambda
 
-TransitView was originally written in **January 2026** as a Vibe Coding experiment running on a traditional always-on web server and database (a LAMP stack). In **late 2026**, it was converted to run on **AWS Lambda** as an experiment in moving a live, data-heavy web app to serverless cloud hosting while keeping ongoing operating costs minimal.
+TransitView began in January 2026 as an AI-assisted development experiment on a LAMP stack. In late 2026, it moved to AWS Lambda to explore whether a live transit app could run economically without an always-on server.
 
 ---
 
 ## User Guide
 
-Anyone wanting to try TransitView can deploy their own copy in about 10 minutes using the **[Self-Hosting Guide](docs/DEPLOYMENT.md)**.
+To run your own instance, follow the [Self-Hosting Guide](docs/DEPLOYMENT.md). Allow time to configure AWS access, install the prerequisites and download the first timetable.
 
 ### 1. Selecting Stops & Viewing Arrivals
 
-- **Buses, trains, and ferries at a glance:** Live vehicles appear on the map with distinct icons and route numbers — blue buses, purple trains, and teal ferries.
+- **Buses, trains, and ferries at a glance:** Live vehicles appear on the map with distinct icons and route numbers, blue buses, purple trains, and teal ferries.
 - **Street-level stop dots:** Zoom in to street level to see green dots at nearby stops (adjusted using OpenStreetMap so pins sit on the right side of the road). On desktop, hover over any dot to preview the stop name.
-- **Selecting stops:** Click (or tap / long-press on mobile) near any stop to select it. Selected stops turn **red**, populate the **Upcoming Arrivals** list, and stay remembered on your device. Click a selected stop again — or remove it in the menu — to unselect it.
-- **Live vs. scheduled arrivals:** Solid indigo pin badges show live GPS-tracked arrivals (with countdown pills colored red, amber, or green by how soon they arrive); dashed clock badges show timetabled arrivals when a service has not started reporting live GPS yet. Buses still sitting at a depot before starting their trip are filtered out.
+- **Selecting stops:** Click (or tap / long-press on mobile) near any stop to select it. Selected stops turn **red**, populate the **Upcoming Arrivals** list, and stay remembered on your device. Click a selected stop again, or remove it in the menu, to unselect it.
+- **Live vs. scheduled arrivals:** Solid indigo pin badges show live GPS-tracked arrivals (with countdown pills coloured red, amber, or green by how soon they arrive); dashed clock badges show timetabled arrivals when a service has not started reporting live GPS yet. Buses still sitting at a depot before starting their trip are filtered out.
 - **GPS & loading status:** Use the bottom-right crosshair button to recenter the map on your current location. Clicking the small green status dot opens a quick breakdown of how fast the map, arrivals, and GPS loaded.
 
 ### 2. Inspecting a Vehicle & Highlighting Its Route
@@ -62,7 +62,7 @@ Anyone wanting to try TransitView can deploy their own copy in about 10 minutes 
 Click any row in **Upcoming Arrivals** or any vehicle icon on the map to:
 - **See its route on the map:** Highlights the exact route path for that trip and shows clickable stop dots along the way.
 - **Check arrival times & destination:** Shows when the vehicle last reported, where it is heading, its predicted arrival time at your selected stop, and when it reaches the end of the line.
-- **View live tracking details:** Expand the arrow on the vehicle card to see extra details — the vehicle's current stop, how early or late it is, whether it is stopped or moving, and its live position.
+- **View live tracking details:** Expand the arrow on the vehicle card to see extra details, the vehicle's current stop, how early or late it is, whether it is stopped or moving, and its live position.
 
 ### 3. Menu: Saved Stop Lists, Show All Vehicles & Spoken Arrivals
 
@@ -85,7 +85,7 @@ Open the **Menu** button in the top-right corner of the map to manage stops and 
 
 ## Technical Overview
 
-*You don't need to read this section to use the app — it's here if you're curious how TransitView works under the hood or want to host your own copy.*
+*This section explains how TransitView works for anyone interested in hosting a copy or contributing code.*
 
 ### High-Level Architecture
 
@@ -140,23 +140,23 @@ TransitView replaces an always-on server and database with four layers:
 3. **Serverless Storage (No Always-On Database):** Timetables, route shapes, and the latest live vehicle snapshot (`snapshot.json.gz`) are stored as plain files in **AWS S3** (cloud file storage). Anonymous active sessions (auto-expiring after inactivity) and a single "someone is watching" timestamp live in **AWS DynamoDB** (lightweight cloud database). Your saved stop lists, preferences, and map position stay directly in your browser.
 4. **Serving & User Experience:** An **AWS Lambda Web Function** reads the cached files and database to calculate arrivals. In front of it sits a lightweight **Static Host & Edge Proxy** (for example, free-tier Cloudflare Pages) that serves the web files, adds a shared secret so strangers cannot call AWS directly, wakes the live collector when you open the page, and supports an optional first-time access password.
 
-*(Optional monitoring — `StandaloneHealth` under [monitoring/](monitoring/README.md) — runs separately outside the main app to watch for errors or stale data and send email alerts.)*
+*(Optional monitoring, `StandaloneHealth` under [monitoring/](monitoring/README.md), runs separately outside the main app to watch for errors or stale data and send email alerts.)*
 
 ---
 
 ## Why AWS Lambda Web Functions?
 
-Normally, **AWS Lambda** is designed to run short, single-purpose snippets of code — not a full web server. Putting a normal web app on classic Lambda usually meant rewiring your server code, setting up a separate AWS "front door" service (like API Gateway) just to give it a web URL, and dealing with extra startups whenever several people visited at once.
+Normally, **AWS Lambda** is designed to run short, single-purpose snippets of code, not a full web server. Putting a normal web app on classic Lambda usually meant rewiring your server code, setting up a separate AWS "front door" service (like API Gateway) just to give it a web URL, and dealing with extra startups whenever several people visited at once.
 
 **AWS Lambda Web Functions** (launched by AWS on **October 12, 2026**) remove most of that extra complexity. They let you upload a normal web server directly to AWS Lambda, get an HTTPS web address automatically, and still sleep when nobody is using the app.
 
-Because AWS initially launched Lambda Web Functions in only five regions (three in the US, Ireland, and Tokyo) — and **not yet in Australia (Sydney or Melbourne)** — TransitView defaults to **Tokyo (`ap-northeast-1`)**, the closest supported region to Brisbane.
+Because AWS initially launched Lambda Web Functions in only five regions (three in the US, Ireland, and Tokyo), and **not yet in Australia (Sydney or Melbourne)**, TransitView defaults to **Tokyo (`ap-northeast-1`)**, the closest supported region to Brisbane.
 
 For TransitView, this made moving off a traditional server much simpler than using classic AWS Lambda:
 
-- **Write a normal web server — no special AWS rewiring:** [backend/index.ts](backend/index.ts) is just a plain Node.js web server. The exact same code runs on your own computer (`127.0.0.1:5001`) and in AWS (listening on `AWS_LAMBDA_HTTP_ENDPOINT`), without extra adapter libraries or request-translation glue.
-- **Built-in HTTPS web address — fewer AWS services to manage:** Classic Lambda typically requires configuring and paying for an extra service like API Gateway or a Load Balancer to expose HTTP endpoints. Lambda Web Functions give you a managed HTTPS URL out of the box, with simple built-in safety caps (`--max-environments 4 --rate-limit 100`) so unexpected traffic spikes cannot run up a bill.
-- **One running copy can serve several visitors at once:** With classic Lambda, if several people open the app at the same time, AWS spins up a separate copy for each request — forcing each copy to re-download the timetable file. A Lambda Web Function handles multiple visitors in one running copy, so everyone shares the already-loaded 42-hour SQLite timetable, the 5-second live vehicle snapshot cache, and cached route shapes in memory.
+- **Write a normal web server, no special AWS rewiring:** [backend/index.ts](backend/index.ts) is just a plain Node.js web server. The exact same code runs on your own computer (`127.0.0.1:5001`) and in AWS (listening on `AWS_LAMBDA_HTTP_ENDPOINT`), without extra adapter libraries or request-translation glue.
+- **Built-in HTTPS and traffic limits:** Lambda Web Functions provide a managed HTTPS endpoint. The default limits (`--max-environments 4 --rate-limit 100`) reduce exposure to traffic spikes. They do not cap total spending.
+- **One running copy can serve several visitors at once:** With classic Lambda, if several people open the app at the same time, AWS spins up a separate copy for each request, forcing each copy to re-download the timetable file. A Lambda Web Function handles multiple visitors in one running copy, so everyone shares the already-loaded 42-hour SQLite timetable, the 5-second live vehicle snapshot cache, and cached route shapes in memory.
 - **Pay only while actively working, and deploy in one command:** You are billed for active compute rather than idle waiting while fetching files or database records, and publishing an update is a single `aws lambda-web deploy` command.
 
 ---
@@ -165,21 +165,21 @@ For TransitView, this made moving off a traditional server much simpler than usi
 
 Many teams still assume serverless cannot replace a data-heavy web app without always-on databases, 24/7 background containers, or runaway billing risk. This repo demonstrates five practical patterns that challenge those assumptions:
 
-- **You often don't need an always-on cloud database:** For read-heavy datasets that update on a schedule (timetables, catalogs, reference data), compiling data into a compact SQLite file in S3 and querying it with Node.js 24's built-in `node:sqlite` removes the fixed monthly cost of a managed database server.
+- **You often don't need an always-on cloud database:** For read-heavy datasets that update on a schedule (timetables, catalogues, reference data), compiling data into a compact SQLite file in S3 and querying it with Node.js 24's built-in `node:sqlite` removes the fixed monthly cost of a managed database server.
 - **Frequent live polling doesn't require a 24/7 container:** A demand-driven SQS-chained Lambda collector fetches external feeds every 20 seconds only while users are active and shuts down automatically 5 minutes after the last request, using atomic DynamoDB locking and conditional S3 writes to avoid duplicate work.
-- **Edge pre-warming hides cold starts without slowing page load:** When a visitor opens the app, the edge proxy sends an asynchronous background `POST /startup` wake (`waitUntil`) before the page finishes rendering — warming the Lambda Web Function and live collector while the browser is still drawing the map.
+- **Edge pre-warming hides cold starts without slowing page load:** When a visitor opens the app, the edge proxy sends an asynchronous background `POST /startup` wake (`waitUntil`) before the page finishes rendering, warming the Lambda Web Function and live collector while the browser is still drawing the map.
 - **Cost ceilings belong in infrastructure, not just billing alerts:** Hard scaling and rate limits (`--max-environments 4 --rate-limit 100`), fail-closed origin auth (`BTV_ORIGIN_SECRET_SHA256`), optional edge password gating, client inactivity auto-pause, 7-day log retention, and automated S3/package cleanup bound operating costs by design.
-- **AI-assisted apps can still meet operational standards:** Despite starting as a Vibe Coding experiment, the stack is defined in Infrastructure-as-Code ([infrastructure.yaml](infrastructure.yaml)), verified by 250 offline tests and template/lint checks in GitHub Actions CI, protected by strict CSP and origin auth, and paired with decoupled health alerting ([monitoring/](monitoring/README.md)).
+- **Deployment checks:** [GitHub Actions](.github/workflows/ci.yml) builds the application, checks the committed bundles, validates the infrastructure template and runs the offline test suites.
 
 ---
 
 ## Keeping Operating Costs Minimal
 
-A primary goal of moving from a traditional server to AWS Lambda was avoiding the fixed monthly cost of always-on servers and cloud databases. Under light personal or small-group usage, the AWS footprint typically costs **pennies to a few dollars per month** (plus \$0 on Cloudflare Pages' free tier), compared to tens of dollars per month for an always-on server and database:
+TransitView avoids the fixed cost of an always-on server. Monthly costs depend on the region, active hours, requests, storage, data transfer and monitoring. Check usage and configure billing alerts before opening a deployment to the public.
 
 - **Scale-to-zero live collection:** Instead of fetching live vehicle data 24/7, the collector records a last-active timestamp in DynamoDB and stops automatically 5 minutes after the last user leaves. A tiny background checker runs once a minute and exits immediately when nobody is active.
-- **SQLite files in S3 instead of an always-on database:** Because timetables change at most once a day, compiling them into a compact **42-hour rolling SQLite file** stored in S3 — and cached in memory on the Lambda function — avoids always-on database charges completely while keeping startup fast. (The 42-hour slice covers the full 24-hour refresh cycle plus the 16-hour arrival lookahead; if a daily refresh is ever missed, the backend automatically falls back to the full timetable.)
-- **Pay-per-use DynamoDB with auto-expiry:** Both the session table (auto-expiring after inactivity) and the single-row demand table use pay-per-request billing — \$0 while idle.
+- **SQLite files in S3 instead of an always-on database:** Because timetables change at most once a day, compiling them into a compact **42-hour rolling SQLite file** stored in S3, and cached in memory on the Lambda function, avoids a dedicated timetable database while keeping startup fast. (The 42-hour slice covers the full 24-hour refresh cycle plus the 16-hour arrival lookahead; if a daily refresh is ever missed, the backend automatically falls back to the full timetable.)
+- **Pay-per-use DynamoDB with auto-expiry:** Both the session table (auto-expiring after inactivity) and the single-row demand table use pay-per-request billing.
 - **Caching & "only fetch if changed" requests:**
   - The collector checks whether TransLink's feed actually changed (via HTTP `ETag`) before downloading or rewriting S3.
   - The web backend caches the live snapshot for 5 seconds and caches route shapes in memory.
@@ -194,7 +194,7 @@ A primary goal of moving from a traditional server to AWS Lambda was avoiding th
 
 | Path | Purpose |
 | --- | --- |
-| `transitview.config.json` | Canonical application configuration (city, GTFS/GTFS-RT URLs, S3 keys, compression, polling & timeouts — see [docs/CONFIGURATION.md](docs/CONFIGURATION.md)) |
+| `transitview.config.json` | Canonical application configuration (city, GTFS/GTFS-RT URLs, S3 keys, compression, polling & timeouts, see [docs/CONFIGURATION.md](docs/CONFIGURATION.md)) |
 | `index.html`, `app.js`, `*.js`, `styles.css` | Web UI source (bundled into `transitview.min.{js,css}` via `npm run build`) |
 | `backend/` | Node.js 24 web API that runs inside the AWS Lambda Web Function |
 | `realtime/` | Python demand-driven live vehicle collector (runs only while users are active) |
@@ -224,7 +224,8 @@ python -m pytest -q
 
 # (Optional) Run StandaloneHealth monitoring tests
 python -m pip install -r monitoring/requirements-dev.txt
-python -m unittest discover -s monitoring/tests -v
+Push-Location monitoring
+try { python -m unittest discover -s tests -v } finally { Pop-Location }
 ```
 
 > **Note:** Unit tests run completely offline on your computer, but running the live TransitView app requires deploying the AWS backend first so it can download timetables and live vehicle data.
@@ -232,8 +233,8 @@ python -m unittest discover -s monitoring/tests -v
 ### Host Your Own Copy on AWS
 
 See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a beginner-friendly guide covering:
-- **Option 1 (Easiest):** A copy-paste prompt for an AI coding assistant (Claude Code, Codex, Antigravity, Cursor, etc.) that has AWS CLI access, so it can walk you through setup step by step.
-- **Option 2 (Scripted):** One-command first-time AWS setup via `.\deploy.ps1 -Bootstrap`.
+- **Scripted deployment** using PowerShell and `deploy.ps1 -Bootstrap`.
+- **Optional AI-assisted setup** with a walkthrough you can review before running AWS commands.
 - Testing the live app in your local browser first or hosting it online with Cloudflare Pages (including an optional first-time password gate).
 - Optional email alerting with `StandaloneHealth`.
 
@@ -241,8 +242,9 @@ See **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** for a beginner-friendly guide c
 
 All city, feed, storage, compression, polling, timeout, and deployment defaults live in one file: **[`transitview.config.json`](transitview.config.json)** (documented in **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)**).
 
-To adapt TransitView to another city that publishes standard GTFS and GTFS-RT feeds:
-1. Update the **`city`** and **`feeds`** sections in [`transitview.config.json`](transitview.config.json) (city name, center coordinates, timezone, UTC offset, static GTFS zip URL, and live GTFS-RT URLs).
+TransitView supports compatible GTFS and GTFS-RT networks. Before deploying, check the [porting notes](docs/CONFIGURATION.md#adapting-transitview-to-another-city). Cities with daylight saving require changes to time calculations. The live map currently recognises train, bus and ferry route types (2, 3 and 4).
+
+1. Update the **`city`** and **`feeds`** sections in [`transitview.config.json`](transitview.config.json) (city name, centre coordinates, timezone, UTC offset, static GTFS zip URL, and live GTFS-RT URLs).
 2. *(Optional)* Adjust `extract_stop_id` in [static_data/osm_stops.py](static_data/osm_stops.py) if your city's OpenStreetMap stop `ref` tags use a format other than 6-digit zero-padded stop codes.
 3. Run `npm run build`, verify tests, and deploy with `.\deploy.ps1` (which propagates `transitview.config.json` to the frontend bundle, Web Function, Python Lambdas, and CloudFormation stack).
 

@@ -1,4 +1,4 @@
-"""Build an indexed, read-only SQLite copy of the Translink GTFS feed."""
+"""Build an indexed, read-only SQLite copy of the TransLink GTFS feed."""
 import csv
 from contextlib import closing
 import io

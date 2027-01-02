@@ -18,7 +18,8 @@ python -m pytest -q
 
 # Optional monitoring stack tests
 python -m pip install -r monitoring/requirements-dev.txt
-python -m unittest discover -s monitoring/tests -v
+Push-Location monitoring
+try { python -m unittest discover -s tests -v } finally { Pop-Location }
 ```
 
 ## Pull Request Guidelines
