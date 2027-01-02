@@ -100,7 +100,7 @@ flowchart LR
 
     subgraph Ingest["Serverless Pipelines (AWS Lambda)"]
         Refresh["Daily Refresh Lambda<br/>(03:00 nightly)"]
-        Collector["Live Collector Lambda<br/>(Demand-driven, ~20s)"]
+        Collector["Live Collector Lambda<br/>(Demand-driven, ~10s)"]
     end
 
     subgraph Storage["Serverless Storage (No Always-On Database)"]
@@ -136,7 +136,7 @@ flowchart LR
 TransitView replaces an always-on server and database with four layers:
 
 1. **External & User Inputs:** Nightly TransLink timetables (GTFS), live TransLink vehicle GPS and delay updates (GTFS-RT), OpenStreetMap (map tiles in your browser + weekly stop-pin alignment), and your device GPS and tapped stops.
-2. **Serverless Data Pipelines:** A **Daily Refresh** function compiles the timetable and OpenStreetMap stop locations into a compact SQLite file (covering a rolling 42-hour window for fast loading) plus per-route map shapes. A **Live Collector** function (scheduled via an AWS queue, SQS) fetches live vehicle updates every ~20 seconds **only while someone is actively using the app**.
+2. **Serverless Data Pipelines:** A **Daily Refresh** function compiles the timetable and OpenStreetMap stop locations into a compact SQLite file (covering a rolling 42-hour window for fast loading) plus per-route map shapes. A **Live Collector** function (scheduled via an AWS queue, SQS) fetches live vehicle updates every ~10 seconds **only while someone is actively using the app**.
 3. **Serverless Storage (No Always-On Database):** Timetables, route shapes, and the latest live vehicle snapshot (`snapshot.json.gz`) are stored as plain files in **AWS S3** (cloud file storage). Anonymous active sessions (auto-expiring after inactivity) and a single "someone is watching" timestamp live in **AWS DynamoDB** (lightweight cloud database). Your saved stop lists, preferences, and map position stay directly in your browser.
 4. **Serving & User Experience:** An **AWS Lambda Web Function** reads the cached files and database to calculate arrivals. In front of it sits a lightweight **Static Host & Edge Proxy** (for example, free-tier Cloudflare Pages) that serves the web files, adds a shared secret so strangers cannot call AWS directly, wakes the live collector when you open the page, and supports an optional first-time access password.
 
@@ -166,7 +166,7 @@ For TransitView, this made moving off a traditional server much simpler than usi
 Many teams still assume serverless cannot replace a data-heavy web app without always-on databases, 24/7 background containers, or runaway billing risk. This repo demonstrates five practical patterns that challenge those assumptions:
 
 - **You often don't need an always-on cloud database:** For read-heavy datasets that update on a schedule (timetables, catalogues, reference data), compiling data into a compact SQLite file in S3 and querying it with Node.js 24's built-in `node:sqlite` removes the fixed monthly cost of a managed database server.
-- **Frequent live polling doesn't require a 24/7 container:** A demand-driven SQS-chained Lambda collector fetches external feeds every 20 seconds only while users are active and shuts down automatically 5 minutes after the last request, using atomic DynamoDB locking and conditional S3 writes to avoid duplicate work.
+- **Frequent live polling doesn't require a 24/7 container:** A demand-driven SQS-chained Lambda collector fetches external feeds every 10 seconds only while users are active and shuts down automatically 5 minutes after the last request, using atomic DynamoDB locking and conditional S3 writes to avoid duplicate work.
 - **Edge pre-warming hides cold starts without slowing page load:** When a visitor opens the app, the edge proxy sends an asynchronous background `POST /startup` wake (`waitUntil`) before the page finishes rendering, warming the Lambda Web Function and live collector while the browser is still drawing the map.
 - **Cost ceilings belong in infrastructure, not just billing alerts:** Hard scaling and rate limits (`--max-environments 4 --rate-limit 100`), fail-closed origin auth (`BTV_ORIGIN_SECRET_SHA256`), optional edge password gating, client inactivity auto-pause, 7-day log retention, and automated S3/package cleanup bound operating costs by design.
 - **Deployment checks:** [GitHub Actions](.github/workflows/ci.yml) builds the application, checks the committed bundles, validates the infrastructure template and runs the offline test suites.

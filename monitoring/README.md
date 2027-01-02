@@ -24,7 +24,12 @@ You do **not** need this to run TransitView — only set it up if you want autom
 
 ---
 
-## Advanced Reference: Standalone Lambda Health Checker
+*`StandaloneHealth` is a self-contained, reusable checker. The files under `examples/` and `demo.py` are synthetic demo fixtures used by the offline unit tests (`python -m unittest discover -s tests -v`).*
+
+<details>
+<summary><strong>Advanced Reference: StandaloneHealth Architecture, Callback Contract &amp; Generic Examples</strong></summary>
+
+## Standalone Lambda Health Checker
 
 Run a shared checker on a five-minute schedule. Each application supplies a YAML profile and can implement its own read-only health-check callback in any Lambda runtime. A callback can return several independent results. The monitor owns incident history, escalation, reminders, recovery, notification delivery and one optional heartbeat alarm per stack.
 
@@ -97,3 +102,5 @@ The offline build creates .build/checker.zip, registry.json, keys.json and stack
 - The heartbeat expects a completed live run every five minutes and treats three missing periods as a monitor failure. Monitor failures include unavailable state and failed SNS publishing. A detected application problem counts as a completed check. Verify inbox delivery periodically since SNS acceptance alone cannot prove receipt.
 - State is scoped by stack, account, region, mode, app and environment. A conditional DynamoDB write stores incident state and up to eight pending digests together. Failed deliveries retry oldest first on later invocations. A crash after publishing can duplicate a message with the same reference. Inspect the retained table and delivery permissions before changing destinations. Resolve a blocked backlog before it reaches the cap.
 - Restore a known-good registry and previous stack configuration to roll back. Drain pending messages first. Removing the stack retains DynamoDB state for recovery and does not delete external topics, callbacks or the artifact bucket. A new stack does not automatically reattach a retained table.
+
+</details>
